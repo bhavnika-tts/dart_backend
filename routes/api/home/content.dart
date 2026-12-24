@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
+import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
 import 'package:dart_frog_backend/models/banner.dart';
-import 'package:dart_frog_backend/repositories/product_repository.dart';
 import 'package:dart_frog_backend/services/imagekit_service.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 
@@ -11,22 +11,22 @@ Future<Response> onRequest(RequestContext context) async {
     return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
+  final auth = await AuthMiddleware.authenticate(context);
+  if (!auth.isOk) return auth.errorResponse!;
+
   try {
     final bannerCol = MongoClient.instance.collection('banners');
-    final bannerDocs = await bannerCol.find(where.eq('isActive', true).sortBy('order', descending: false)).toList();
-    final banners = bannerDocs.map(BannerModel.fromBson).map((b) => b.toJson()).toList();
-
-    final categories = await ProductRepository.instance.getProductTypes();
-    final counts = await ProductRepository.instance.getProductCountsByCategory();
-
+    final bannerDocs = await bannerCol
+        .find(where.eq('isActive', true).sortBy('order', descending: false))
+        .toList();
+    final banners =
+        bannerDocs.map(BannerModel.fromBson).map((b) => b.toJson()).toList();
     final signedBanners = ImageKitService.instance.signImageKitUrls(banners);
 
     return Response.json(
       body: {
-        'success': true,
         'banners': signedBanners,
-        'categories': categories.map((c) => c.toJson()).toList(),
-        'categoryCounts': counts,
+        'sections': <dynamic>[],
       },
     );
   } catch (error) {

@@ -1,17 +1,16 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
-import 'package:dart_frog_backend/core/security/jwt_service.dart';
+import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
+import 'package:dart_frog_backend/core/auth/permission_middleware.dart';
+import 'package:dart_frog_backend/core/db/mongo_client.dart';
+import 'package:dart_frog_backend/models/model_helpers.dart';
 import 'package:dart_frog_backend/repositories/admin_repository.dart';
+import 'package:mongo_dart/mongo_dart.dart';
 
+/// Exact port of `GET/PUT /api/admin/permissions/:adminId`.
 Future<Response> onRequest(RequestContext context, String adminId) async {
-  final authHeader = context.request.headers['authorization'];
-  final claims = JwtService.instance.verifyAuthHeader(authHeader);
-  if (claims == null || (claims.role != 'superadmin' && claims.role != 'subadmin')) {
-    return Response.json(
-      statusCode: HttpStatus.forbidden,
-      body: {'message': 'Admin privileges required'},
-    );
-  }
+  final auth = await AuthMiddleware.authenticateAdmin(context);
+  if (!auth.isOk) return auth.errorResponse!;
 
   final repo = AdminRepository.instance;
 
@@ -20,27 +19,68 @@ Future<Response> onRequest(RequestContext context, String adminId) async {
     return Response.json(
       body: {
         'success': true,
-        'permissions': perms?.permissions.map((k, v) => MapEntry(k, v.toMap())) ?? {},
+        'permissions':
+            perms?.permissions.map((k, v) => MapEntry(k, v.toMap())) ?? {},
       },
     );
   }
 
   if (context.request.method == HttpMethod.put) {
-    if (claims.role != 'superadmin') {
+    final denied = PermissionMiddleware.requireSuperadmin(auth);
+    if (denied != null) return denied;
+
+    try {
+      final adminObjId = ModelHelpers.toObjectId(adminId);
+      if (adminObjId == null) {
+        return Response.json(
+          statusCode: HttpStatus.badRequest,
+          body: {'message': 'Invalid adminId'},
+        );
+      }
+
+      final adminExists = await MongoClient.instance
+          .collection('admins')
+          .findOne(where.id(adminObjId));
+      if (adminExists == null) {
+        return Response.json(
+          statusCode: HttpStatus.notFound,
+          body: {'message': 'Subadmin not found'},
+        );
+      }
+
+      final raw = await context.request.json();
+      final body = raw is Map<String, dynamic>
+          ? raw
+          : Map<String, dynamic>.from(raw as Map);
+      final permsData = body['permissions'] is Map
+          ? Map<String, dynamic>.from(body['permissions'] as Map)
+          : body;
+
+      final updated = await repo.updateAdminPermissions(adminId, permsData);
+
+      if (body.containsKey('assigned_access_codes')) {
+        await MongoClient.instance.collection('adminpermissions').updateOne(
+              where.eq('adminId', adminObjId),
+              modify
+                  .set('assigned_access_codes', body['assigned_access_codes'])
+                  .set('updatedAt', DateTime.now().toUtc()),
+            );
+      }
+
       return Response.json(
-        statusCode: HttpStatus.forbidden,
-        body: {'message': 'Only superadmins can update permissions'},
+        body: {
+          'success': true,
+          'message': 'Permissions updated',
+          'permissions':
+              updated.permissions.map((k, v) => MapEntry(k, v.toMap())),
+        },
+      );
+    } catch (e) {
+      return Response.json(
+        statusCode: HttpStatus.internalServerError,
+        body: {'message': 'Failed to update permissions', 'error': e.toString()},
       );
     }
-    final body = await context.request.json() as Map<String, dynamic>;
-    final updated = await repo.updateAdminPermissions(adminId, body);
-    return Response.json(
-      body: {
-        'success': true,
-        'message': 'Permissions updated',
-        'permissions': updated.permissions.map((k, v) => MapEntry(k, v.toMap())),
-      },
-    );
   }
 
   return Response(statusCode: HttpStatus.methodNotAllowed);

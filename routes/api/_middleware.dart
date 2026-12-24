@@ -5,6 +5,12 @@ import 'package:dart_frog_backend/core/db/mongo_client.dart';
 import 'package:dart_frog_backend/core/middleware/rate_limit.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
 import 'package:mongo_dart/mongo_dart.dart';
+import 'admin/audit-logs/index.dart' as admin_audit_logs;
+import 'admin/permissions/[adminId].dart' as admin_permissions_by_id;
+import 'admin/user-category-permissions/index.dart' as admin_user_cat_perms;
+import 'chat/delete-conversation/[conversationId].dart' as chat_delete_conv;
+import 'chat/delete-message/[messageId].dart' as chat_delete_msg;
+import 'chat/get-all-messages/[conversationId].dart' as chat_all_msgs;
 import 'feature-request/admin/list.dart' as fr_admin_list;
 import 'feature-request/admin/status/[id].dart' as fr_admin_status;
 import 'support/get-messages/[chatId].dart' as support_get_messages;
@@ -50,6 +56,77 @@ Handler middleware(Handler handler) {
         final rl = await RateLimiter.globalApi.check(context);
         if (rl.blockedResponse != null) return rl.blockedResponse!;
         final resp = await fr_admin_list.onRequest(context);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+
+      final cm = RegExp(r'^/api/chat/get-all-messages/([^/]+)$').firstMatch(path);
+      if (cm != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await chat_all_msgs.onRequest(context, cm.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+
+      if (path == '/api/admin/audit-logs') {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await admin_audit_logs.onRequest(context);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+
+      if (path == '/api/admin/user-category-permissions') {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await admin_user_cat_perms.onRequest(context);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+    }
+
+    if (req.method == HttpMethod.post &&
+        path == '/api/admin/user-category-permissions') {
+      final rl = await RateLimiter.globalApi.check(context);
+      if (rl.blockedResponse != null) return rl.blockedResponse!;
+      final resp = await admin_user_cat_perms.onRequest(context);
+      return rl.headers.isEmpty
+          ? resp
+          : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+    }
+
+    if (req.method == HttpMethod.put || req.method == HttpMethod.get) {
+      final ap = RegExp(r'^/api/admin/permissions/([^/]+)$').firstMatch(path);
+      if (ap != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await admin_permissions_by_id.onRequest(context, ap.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+    }
+
+    if (req.method == HttpMethod.delete) {
+      final dc = RegExp(r'^/api/chat/delete-conversation/([^/]+)$').firstMatch(path);
+      if (dc != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await chat_delete_conv.onRequest(context, dc.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+      final dm = RegExp(r'^/api/chat/delete-message/([^/]+)$').firstMatch(path);
+      if (dm != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await chat_delete_msg.onRequest(context, dm.group(1)!);
         return rl.headers.isEmpty
             ? resp
             : resp.copyWith(headers: {...resp.headers, ...rl.headers});

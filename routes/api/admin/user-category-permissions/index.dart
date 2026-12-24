@@ -83,19 +83,66 @@ Future<Response> onRequest(RequestContext context) async {
 
   if (context.request.method == HttpMethod.post) {
     try {
-      final body = await context.request.json() as Map<String, dynamic>;
-      final result = await col.insertOne(body);
+      final raw = await context.request.json();
+      final body = raw is Map<String, dynamic>
+          ? raw
+          : Map<String, dynamic>.from(raw as Map);
+      final categoryKey = body['categoryKey']?.toString().trim() ?? '';
+      final label = body['label']?.toString().trim() ?? '';
+      if (categoryKey.isEmpty || label.isEmpty) {
+        return Response.json(
+          statusCode: HttpStatus.badRequest,
+          body: {'message': 'categoryKey and label are required'},
+        );
+      }
+
+      final existing = await col.findOne(where.eq('categoryKey', categoryKey));
+      if (existing != null) {
+        return Response.json(
+          statusCode: HttpStatus.conflict,
+          body: {
+            'success': false,
+            'message': 'Category permission with this key already exists',
+          },
+        );
+      }
+
+      final now = DateTime.now().toUtc();
+      final doc = <String, dynamic>{
+        '_id': ObjectId(),
+        'categoryKey': categoryKey,
+        'label': body['label']?.toString() ?? categoryKey,
+        'displayName': body['displayName']?.toString() ??
+            body['label']?.toString() ??
+            categoryKey,
+        'read': body['read'] is List ? body['read'] : <dynamic>[],
+        'write': body['write'] is List ? body['write'] : <dynamic>[],
+        'requiresAdminVerification':
+            ModelHelpers.parseBool(body['requiresAdminVerification']),
+        'verificationType': body['verificationType']?.toString() ?? 'none',
+        'isHidden': ModelHelpers.parseBool(body['isHidden']),
+        'updatedBy': ModelHelpers.toObjectId(claims.userId),
+        'createdAt': now,
+        'updatedAt': now,
+      };
+
+      final result = await col.insertOne(doc);
       return Response.json(
+        statusCode: HttpStatus.created,
         body: {
           'success': true,
           'message': 'User category permission created',
-          'id': result.id.toString(),
+          'id': ModelHelpers.idToString(result.id ?? doc['_id']),
         },
       );
     } catch (e) {
       return Response.json(
         statusCode: HttpStatus.internalServerError,
-        body: {'message': 'Failed to create user category permission', 'error': e.toString()},
+        body: {
+          'success': false,
+          'message': 'Failed to create user category permission',
+          'error': e.toString(),
+        },
       );
     }
   }

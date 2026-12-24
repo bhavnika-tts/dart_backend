@@ -33,15 +33,31 @@ Future<Response> onRequest(RequestContext context) async {
     return Response.json(body: result);
   } catch (error) {
     final msg = error is StateError ? error.message : error.toString();
-    final status = msg.contains('not found') || msg.contains('Invalid')
-        ? HttpStatus.badRequest
-        : msg.contains('blocked')
-            ? HttpStatus.forbidden
-            : HttpStatus.internalServerError;
+    final lower = msg.toLowerCase();
+    int status;
+    String? code;
+    if (lower.contains('not found')) {
+      status = HttpStatus.notFound;
+    } else if (lower.contains('not active') || lower.contains('locked')) {
+      status = HttpStatus.locked;
+      code = 'ACCOUNT_LOCKED';
+    } else if (lower.contains('deleted')) {
+      status = HttpStatus.forbidden;
+      code = 'ACCOUNT_DELETED';
+    } else if (lower.contains('blocked')) {
+      status = HttpStatus.forbidden;
+    } else if (lower.contains('invalid') || lower.contains('password')) {
+      status = HttpStatus.badRequest;
+    } else {
+      status = HttpStatus.internalServerError;
+    }
 
     return Response.json(
       statusCode: status,
-      body: {'message': msg},
+      body: {
+        'message': msg,
+        if (code != null) 'code': code,
+      },
     );
   }
 }

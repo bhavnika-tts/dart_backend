@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
-import 'package:dart_frog_backend/core/security/jwt_service.dart';
+import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
 import 'package:dart_frog_backend/services/product_service.dart';
 
 Future<Response> onRequest(RequestContext context) async {
@@ -8,25 +8,22 @@ Future<Response> onRequest(RequestContext context) async {
     return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
+  final auth = await AuthMiddleware.authenticate(context);
+  if (!auth.isOk) return auth.errorResponse!;
+
   try {
-    var userId = context.request.uri.queryParameters['userId'] ?? context.request.uri.queryParameters['addProductUserId'];
-    if (userId == null || userId.isEmpty) {
-      final authHeader = context.request.headers['authorization'];
-      final claims = JwtService.instance.verifyAuthHeader(authHeader);
-      if (claims != null) {
-        userId = claims.userId;
-      }
-    }
+    final query = context.request.uri.queryParameters;
+    final qUserId = (query['userId'] ?? query['addProductUserId'])?.trim();
+    final userId = (qUserId != null && qUserId.isNotEmpty)
+        ? qUserId
+        : auth.claims!.userId;
+    final page = (int.tryParse(query['page'] ?? '1') ?? 1).clamp(1, 100000);
+    final limit = (int.tryParse(query['limit'] ?? '20') ?? 20).clamp(1, 200);
 
-    if (userId == null || userId.isEmpty) {
-      return Response.json(
-        statusCode: HttpStatus.badRequest,
-        body: {'message': 'userId is required'},
-      );
-    }
-
-    final service = ProductService.instance;
-    final products = await service.getProductsByUser(userId);
+    final allProducts = await ProductService.instance.getProductsByUser(userId);
+    final start = ((page - 1) * limit).clamp(0, allProducts.length);
+    final end = (start + limit).clamp(0, allProducts.length);
+    final products = allProducts.sublist(start, end);
 
     return Response.json(
       body: {

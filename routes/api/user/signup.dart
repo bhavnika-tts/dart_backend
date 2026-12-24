@@ -56,7 +56,7 @@ Future<Response> onRequest(RequestContext context) async {
     );
 
     return Response.json(
-      statusCode: HttpStatus.created,
+      statusCode: HttpStatus.ok,
       body: result,
     );
   } catch (error) {
