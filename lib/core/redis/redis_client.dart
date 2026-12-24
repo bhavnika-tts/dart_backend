@@ -103,8 +103,17 @@ class RedisService {
     await set(key, jsonEncode(value), ttl: Duration(seconds: seconds));
   }
 
-  /// Returns remaining TTL in seconds (or 0 if expired/not found)
+  /// Returns remaining TTL in seconds (or 0 if expired/not found, -1 if no expiry)
   Future<int> ttl(String key) async {
+    if (_isConnected && _client != null) {
+      try {
+        final raw = await _client!.tier1.tier0.execute(['TTL', key]);
+        final parsed = _parseRespInt(raw);
+        if (parsed != null) {
+          return parsed >= 0 ? parsed : (parsed == -1 ? -1 : 0);
+        }
+      } catch (_) {}
+    }
     final entry = _memoryCache[key];
     if (entry != null) {
       if (entry.expiresAt == null) return -1;
@@ -112,6 +121,57 @@ class RedisService {
       return remainingMs > 0 ? (remainingMs / 1000).ceil() : 0;
     }
     return 0;
+  }
+
+  /// Atomically increments a counter for fixed-window rate limiting and returns
+  /// the new count along with remaining TTL in seconds.
+  /// Falls back to in-memory tracking if Redis is unavailable.
+  Future<({int count, int ttlSeconds})> incrWithExpiry(
+    String key,
+    Duration window,
+  ) async {
+    final windowSeconds = window.inSeconds.clamp(1, 86400 * 30);
+
+    if (_isConnected && _client != null) {
+      try {
+        final rawCount = await _client!.tier1.tier0.execute(['INCR', key]);
+        final count = _parseRespInt(rawCount) ?? 1;
+        int ttlSec;
+        if (count == 1) {
+          await _client!.tier1.tier0.execute(['EXPIRE', key, '$windowSeconds']);
+          ttlSec = windowSeconds;
+        } else {
+          final rawTtl = await _client!.tier1.tier0.execute(['TTL', key]);
+          ttlSec = _parseRespInt(rawTtl) ?? windowSeconds;
+          if (ttlSec < 0) {
+            await _client!.tier1.tier0.execute(['EXPIRE', key, '$windowSeconds']);
+            ttlSec = windowSeconds;
+          }
+        }
+        return (count: count, ttlSeconds: ttlSec);
+      } catch (_) {
+        // Fall through to in-memory fallback
+      }
+    }
+
+    final now = DateTime.now();
+    final existing = _memoryCache[key];
+    if (existing == null || existing.isExpired) {
+      _memoryCache[key] = _CacheEntry(
+        value: '1',
+        expiresAt: now.add(window),
+      );
+      return (count: 1, ttlSeconds: windowSeconds);
+    }
+
+    final nextCount = (int.tryParse(existing.value) ?? 0) + 1;
+    final expiresAt = existing.expiresAt ?? now.add(window);
+    _memoryCache[key] = _CacheEntry(
+      value: '$nextCount',
+      expiresAt: expiresAt,
+    );
+    final rem = (expiresAt.difference(now).inMilliseconds / 1000).ceil();
+    return (count: nextCount, ttlSeconds: rem > 0 ? rem : 1);
   }
 
   /// Delete key
@@ -144,6 +204,14 @@ class RedisService {
   /// Flush in-memory cache
   void clearMemoryCache() {
     _memoryCache.clear();
+  }
+
+  static int? _parseRespInt(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    if (raw is RespInteger) return raw.payload;
+    return int.tryParse(raw.toString());
   }
 
   static RedisService? _instance;

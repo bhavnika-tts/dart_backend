@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:dart_frog_backend/core/config/env.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 
 /// Resilient MongoDB connection manager wrapping `mongo_dart`.
 class MongoClient {
-  MongoClient({String? uri}) : _rawUri = uri ?? EnvConfig.instance.mongoDbUrl {
+  MongoClient({String? uri})
+      : _rawUri = uri ?? Platform.environment['MONGO_URI_OVERRIDE'] ?? EnvConfig.instance.mongoDbUrl {
     _uri = _normalizeUri(_rawUri);
   }
 
@@ -62,17 +64,23 @@ class MongoClient {
         _db = null;
       }
 
+      final caFile = Platform.environment['MONGO_TLS_CA_FILE'];
       final db = await Db.create(_uri);
       final isSecure = _uri.contains('mongodb+srv://') ||
           _uri.contains('tls=true') ||
           _uri.contains('ssl=true');
-      await db.open(secure: isSecure);
+      await db.open(
+        secure: isSecure,
+        tlsCAFile: (isSecure && caFile != null && caFile.isNotEmpty && File(caFile).existsSync())
+            ? caFile
+            : null,
+      );
       _db = db;
       print('✅ Connected to MongoDB successfully.');
       completer.complete(db);
       return db;
-    } catch (e) {
-      print('💥 MongoDB connection error: $e');
+    } catch (e, st) {
+      print('💥 MongoDB connection error: $e\n$st');
       completer.completeError(e);
       _connectCompleter = null;
       rethrow;

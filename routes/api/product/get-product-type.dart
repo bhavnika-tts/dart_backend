@@ -11,9 +11,8 @@ Future<Response> onRequest(RequestContext context) async {
     final types = await ProductRepository.instance.getProductTypes();
     return Response.json(
       body: {
-        'success': true,
-        'message': 'Product type fetch successfully.',
-        'product_types': types.map((t) => t.toJson()).toList(),
+        'message': 'Product types fetched successfully',
+        'data': types.map((t) => t.toJson()).toList(),
       },
     );
   } catch (error) {

@@ -13,7 +13,6 @@ Future<Response> onRequest(RequestContext context) async {
       body: {
         'success': true,
         'categories': categories,
-        'data': categories,
       },
     );
   } catch (error) {

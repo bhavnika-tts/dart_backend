@@ -11,8 +11,7 @@ Future<Response> onRequest(RequestContext context) async {
     final list = await ProductRepository.instance.getProductTypesWithSubCategories();
     return Response.json(
       body: {
-        'success': true,
-        'message': 'Product types with sub-categories fetched successfully.',
+        'status': 'success',
         'data': list,
       },
     );

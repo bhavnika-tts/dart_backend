@@ -40,12 +40,7 @@ Future<Response> onRequest(RequestContext context) async {
       return target.contains(q.toLowerCase());
     }).toList();
 
-    return Response.json(
-      body: {
-        'success': true,
-        'conversations': filtered,
-      },
-    );
+    return Response.json(body: filtered);
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,

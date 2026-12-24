@@ -1,39 +1,48 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
-import 'package:dart_frog_backend/core/security/jwt_service.dart';
-import 'package:dart_frog_backend/services/admin_service.dart';
+import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
+import 'package:dart_frog_backend/core/auth/permission_middleware.dart';
+import 'package:dart_frog_backend/core/db/mongo_client.dart';
+import 'package:dart_frog_backend/services/support_chat_helper.dart';
+import 'package:mongo_dart/mongo_dart.dart';
 
+/// Exact port of `GET /api/support/get-all-chats`.
 Future<Response> onRequest(RequestContext context) async {
   if (context.request.method != HttpMethod.get) {
     return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
+  final auth = await AuthMiddleware.authenticateAdmin(context);
+  if (!auth.isOk) return auth.errorResponse!;
+
+  final denied = await PermissionMiddleware.requireRead(auth, 'support_chat');
+  if (denied != null) return denied;
+
   try {
-    final authHeader = context.request.headers['authorization'];
-    final claims = JwtService.instance.verifyAuthHeader(authHeader);
-    if (claims == null || (claims.role != 'superadmin' && claims.role != 'subadmin')) {
-      return Response.json(
-        statusCode: HttpStatus.forbidden,
-        body: {'message': 'Admin access required'},
-      );
-    }
+    final chatsCol = MongoClient.instance.collection('supportchats');
+    final rawChats = await chatsCol
+        .find(where.sortBy('updatedAt', descending: true))
+        .toList();
 
-    final query = context.request.uri.queryParameters;
-    final status = query['status'];
-
-    final chats = await AdminService.instance.getAllSupportChats(status: status);
+    final chats = await Future.wait(
+      rawChats.map(
+        (c) => SupportChatHelper.populateChat(
+          c,
+          includeUser: true,
+        ),
+      ),
+    );
 
     return Response.json(
       body: {
-        'success': true,
-        'count': chats.length,
-        'chats': chats,
+        'message': 'All support chats fetched',
+        'data': chats,
       },
     );
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,
-      body: {'message': 'Failed to fetch support chats', 'error': error.toString()},
+      body: {'message': 'Internal server error'},
     );
   }
 }

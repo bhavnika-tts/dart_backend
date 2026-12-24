@@ -31,7 +31,8 @@ Future<Response> onRequest(RequestContext context) async {
 
     return Response.json(
       body: {
-        'success': true,
+        'message': 'Unread message count fetched successfully',
+        'status': 200,
         'unreadCount': count,
       },
     );

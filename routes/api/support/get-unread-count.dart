@@ -1,27 +1,25 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
+import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
+import 'package:dart_frog_backend/core/auth/permission_middleware.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
-import 'package:dart_frog_backend/core/security/jwt_service.dart';
-import 'package:dart_frog_backend/services/admin_service.dart';
 
+/// Exact port of `GET /api/support/get-unread-count`.
 Future<Response> onRequest(RequestContext context) async {
   if (context.request.method != HttpMethod.get) {
     return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
-  try {
-    final authHeader = context.request.headers['authorization'];
-    final claims = JwtService.instance.verifyAuthHeader(authHeader);
-    if (claims == null || (claims.role != 'superadmin' && claims.role != 'subadmin')) {
-      return Response.json(
-        statusCode: HttpStatus.forbidden,
-        body: {'message': 'Admin access required'},
-      );
-    }
+  final auth = await AuthMiddleware.authenticateAdmin(context);
+  if (!auth.isOk) return auth.errorResponse!;
 
+  final denied = await PermissionMiddleware.requireRead(auth, 'support_chat');
+  if (denied != null) return denied;
+
+  try {
     final supportCol = MongoClient.instance.collection('supportchats');
     final count = await supportCol.count({
-      'unreadCount': {'\$gt': 0},
+      'unreadCount': {r'$gt': 0},
     });
 
     return Response.json(
@@ -33,7 +31,7 @@ Future<Response> onRequest(RequestContext context) async {
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,
-      body: {'message': 'Failed to get unread count', 'error': error.toString()},
+      body: {'message': 'Internal server error'},
     );
   }
 }

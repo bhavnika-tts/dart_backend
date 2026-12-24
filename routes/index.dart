@@ -18,7 +18,7 @@ Response onRequest(RequestContext context) {
     return Response.json(
       body: {
         'status': 'ok',
-        'message': 'Classicale Backend API is running',
+        'message': 'Classicale Backend API is running on dart server...',
         'totalEndpoints': ApiCatalog.endpoints.length,
         'docs': ApiCatalog.endpoints
             .map((e) => {

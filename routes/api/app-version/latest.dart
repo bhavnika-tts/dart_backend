@@ -14,7 +14,10 @@ Future<Response> onRequest(RequestContext context) async {
     if (latest == null) {
       return Response.json(
         statusCode: HttpStatus.notFound,
-        body: {'message': 'No app version found'},
+        body: {
+          'status': 'fail',
+          'message': 'No app version found',
+        },
       );
     }
 

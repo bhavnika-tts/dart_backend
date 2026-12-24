@@ -9,10 +9,13 @@ Future<Response> onRequest(RequestContext context) async {
 
   try {
     final counts = await ProductRepository.instance.getProductCountsByCategory();
+    final data = counts.entries
+        .map((e) => {'count': e.value, 'category': e.key})
+        .toList();
     return Response.json(
       body: {
-        'success': true,
-        'data': counts,
+        'message': 'Product counts by category fetched successfully',
+        'data': data,
       },
     );
   } catch (error) {
