@@ -4,16 +4,24 @@ import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
 import 'package:dart_frog_backend/core/middleware/rate_limit.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
+import 'package:dart_frog_backend/services/compat_routes.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 import 'admin/audit-logs/index.dart' as admin_audit_logs;
+import 'admin/brands/approve-model.dart' as admin_brands_approve;
+import 'admin/brands/bulk-seed.dart' as admin_brands_bulk_seed;
 import 'admin/permissions/[adminId].dart' as admin_permissions_by_id;
+import 'admin/user-category-permissions/[id].dart' as admin_user_cat_perms_id;
 import 'admin/user-category-permissions/index.dart' as admin_user_cat_perms;
 import 'chat/delete-conversation/[conversationId].dart' as chat_delete_conv;
 import 'chat/delete-message/[messageId].dart' as chat_delete_msg;
 import 'chat/get-all-messages/[conversationId].dart' as chat_all_msgs;
 import 'feature-request/admin/list.dart' as fr_admin_list;
 import 'feature-request/admin/status/[id].dart' as fr_admin_status;
+import 'feedback/admin/[id].dart' as fb_admin_delete;
+import 'home/banner/[id]/click.dart' as home_banner_click;
 import 'support/get-messages/[chatId].dart' as support_get_messages;
+import 'user/get-sub-product-type/[sub_product_type_id].dart' as user_sub_pt;
+import 'user/request-otp.dart' as user_request_otp;
 
 /// API-level middleware pipeline:
 /// 1. Production Redis-backed global rate limiter (`300 req / min / IP`)
@@ -37,6 +45,24 @@ Handler middleware(Handler handler) {
         final rawId = match.group(1)!;
         return _handleUpdateFeatureRequestTypo(context, rawId);
       }
+    }
+
+    // Dispatch camelCase routes that collide with kebab-case filenames in Dart Frog codegen
+    if (req.method == HttpMethod.get && path == '/api/products/getProduct') {
+      final rl = await RateLimiter.globalApi.check(context);
+      if (rl.blockedResponse != null) return rl.blockedResponse!;
+      final resp = await handleGetProduct(context);
+      return rl.headers.isEmpty
+          ? resp
+          : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+    }
+    if (req.method == HttpMethod.post && path == '/api/user/requestOtp') {
+      final rl = await RateLimiter.globalApi.check(context);
+      if (rl.blockedResponse != null) return rl.blockedResponse!;
+      final resp = await user_request_otp.onRequest(context);
+      return rl.headers.isEmpty
+          ? resp
+          : resp.copyWith(headers: {...resp.headers, ...rl.headers});
     }
 
     // Guard against Dart Frog Router prefix-mount shadowing for nested dynamic routes
@@ -88,6 +114,16 @@ Handler middleware(Handler handler) {
             ? resp
             : resp.copyWith(headers: {...resp.headers, ...rl.headers});
       }
+
+      final uspt = RegExp(r'^/api/user/get-sub-product-type/([^/]+)$').firstMatch(path);
+      if (uspt != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await user_sub_pt.onRequest(context, uspt.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
     }
 
     if (req.method == HttpMethod.post &&
@@ -106,6 +142,61 @@ Handler middleware(Handler handler) {
         final rl = await RateLimiter.globalApi.check(context);
         if (rl.blockedResponse != null) return rl.blockedResponse!;
         final resp = await admin_permissions_by_id.onRequest(context, ap.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+    }
+
+    if (req.method == HttpMethod.post) {
+      final bc = RegExp(r'^/api/home/banner/([^/]+)/click$').firstMatch(path);
+      if (bc != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await home_banner_click.onRequest(context, bc.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+      if (path == '/api/admin/brands/bulk-seed') {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await admin_brands_bulk_seed.onRequest(context);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+      if (path == '/api/admin/brands/approve-model') {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await admin_brands_approve.onRequest(context);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+    }
+
+    if (req.method == HttpMethod.put || req.method == HttpMethod.delete) {
+      final ucp = RegExp(r'^/api/admin/user-category-permissions/([^/]+)$')
+          .firstMatch(path);
+      if (ucp != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp =
+            await admin_user_cat_perms_id.onRequest(context, ucp.group(1)!);
+        return rl.headers.isEmpty
+            ? resp
+            : resp.copyWith(headers: {...resp.headers, ...rl.headers});
+      }
+    }
+
+    if (req.method == HttpMethod.delete) {
+      final fd = RegExp(r'^/api/(?:feedback|feature-request)/admin/([^/]+)$')
+          .firstMatch(path);
+      if (fd != null) {
+        final rl = await RateLimiter.globalApi.check(context);
+        if (rl.blockedResponse != null) return rl.blockedResponse!;
+        final resp = await fb_admin_delete.onRequest(context, fd.group(1)!);
         return rl.headers.isEmpty
             ? resp
             : resp.copyWith(headers: {...resp.headers, ...rl.headers});
