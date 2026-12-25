@@ -13,16 +13,18 @@ Future<Response> onRequest(RequestContext context, String conversationId) async 
     if (conv == null) {
       return Response.json(
         statusCode: HttpStatus.notFound,
-        body: {'message': 'Conversation not found'},
+        body: {'status': 404, 'message': 'Conversation not found'},
       );
     }
 
     final signed = ImageKitService.instance.signImageKitUrls(conv.toJson());
 
     return Response.json(
+      statusCode: HttpStatus.ok,
       body: {
-        'success': true,
-        'conversation': signed,
+        'status': 200,
+        'message': 'Conversation fetched successfully',
+        'data': signed,
       },
     );
   } catch (error) {

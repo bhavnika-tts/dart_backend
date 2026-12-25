@@ -1,42 +1,58 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
-import 'package:dart_frog_backend/core/security/jwt_service.dart';
+import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
 import 'package:dart_frog_backend/services/chat_service.dart';
 
+/// Exact port of `PUT /api/chat/update-message-status`.
+/// Matches Node.js: accepts `{ conversationId }`, returns `{ status: 200, message, data }`.
 Future<Response> onRequest(RequestContext context) async {
   if (context.request.method != HttpMethod.put) {
     return Response(statusCode: HttpStatus.methodNotAllowed);
   }
 
+  final auth = await AuthMiddleware.authenticate(context);
+  if (!auth.isOk) return auth.errorResponse!;
+
   try {
-    final body = await context.request.json() as Map<String, dynamic>;
-    final conversationId = body['conversationId']?.toString().trim() ?? body['chatId']?.toString().trim() ?? '';
-    var userId = body['userId']?.toString().trim();
+    var body = <String, dynamic>{};
+    try {
+      final raw = await context.request.json();
+      if (raw is Map) body = Map<String, dynamic>.from(raw);
+    } catch (_) {}
 
-    if (userId == null || userId.isEmpty) {
-      final authHeader = context.request.headers['authorization'];
-      final claims = JwtService.instance.verifyAuthHeader(authHeader);
-      if (claims != null) {
-        userId = claims.userId;
-      }
-    }
+    final conversationId = body['conversationId']?.toString().trim() ??
+        body['chatId']?.toString().trim() ??
+        '';
+    final bodyUserId = body['userId']?.toString().trim();
+    final userId = (bodyUserId != null && bodyUserId.isNotEmpty)
+        ? bodyUserId
+        : auth.claims!.userId;
 
-    if (conversationId.isEmpty || userId == null || userId.isEmpty) {
+    if (conversationId.isEmpty) {
       return Response.json(
-        statusCode: HttpStatus.badRequest,
-        body: {'message': 'conversationId and userId are required'},
+        statusCode: HttpStatus.ok,
+        body: {
+          'message': 'No unread messages to update',
+          'status': 200,
+          'data': <dynamic>[],
+        },
       );
     }
 
     await ChatService.instance.updateAllMessagesStatus(conversationId, userId);
 
     return Response.json(
-      body: {'success': true, 'message': 'Message status updated to read'},
+      statusCode: HttpStatus.ok,
+      body: {
+        'message': 'Message status updated to read',
+        'status': 200,
+        'data': <dynamic>[],
+      },
     );
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,
-      body: {'message': 'Failed to update message status', 'error': error.toString()},
+      body: {'message': 'Failed to update message status', 'status': 500},
     );
   }
 }

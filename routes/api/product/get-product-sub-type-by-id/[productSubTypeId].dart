@@ -11,9 +11,8 @@ Future<Response> onRequest(RequestContext context, String productSubTypeId) asyn
     final subTypes = await ProductRepository.instance.getSubProductTypes(productSubTypeId);
     return Response.json(
       body: {
-        'success': true,
-        'message': 'sub product type fetch successfully.',
-        'sub_product_types': subTypes.map((s) => s.toJson()).toList(),
+        'message': 'Sub Product Types fetched successfully',
+        'data': subTypes.map((s) => s.toJson()).toList(),
       },
     );
   } catch (error) {

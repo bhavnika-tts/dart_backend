@@ -50,7 +50,30 @@ Future<Response> onRequest(RequestContext context) async {
       locationName: locationName,
     );
 
-    return Response.json(body: result);
+    final products = (result['products'] as List?) ?? <dynamic>[];
+    final hasMore = products.length >= limit;
+    String? nextCursor;
+    String? nextCursorId;
+    if (hasMore && products.isNotEmpty) {
+      final last = products.last;
+      if (last is Map) {
+        nextCursor = last['createdAt']?.toString();
+        nextCursorId = last['_id']?.toString();
+      }
+    }
+
+    return Response.json(
+      body: {
+        'message': products.isEmpty
+            ? 'No products found.'
+            : (result['message']?.toString() ?? 'All product fetch successfully.'),
+        'products': products,
+        'total': result['total'] ?? products.length,
+        'hasMore': result['hasMore'] ?? hasMore,
+        'nextCursor': result['nextCursor'] ?? nextCursor,
+        'nextCursorId': result['nextCursorId'] ?? nextCursorId,
+      },
+    );
   } catch (error) {
     final msg = error is StateError ? error.message : error.toString();
     final status = msg.contains('not found') ? HttpStatus.notFound : HttpStatus.internalServerError;

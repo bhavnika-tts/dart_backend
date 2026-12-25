@@ -29,7 +29,13 @@ Future<Response> onRequest(RequestContext context) async {
       limit: limit,
     );
 
-    return Response.json(body: result);
+    final products = (result['products'] as List?) ?? <dynamic>[];
+    return Response.json(
+      body: {
+        'message': 'Products fetched successfully',
+        'products': products,
+      },
+    );
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,
