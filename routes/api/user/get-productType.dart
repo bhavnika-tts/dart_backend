@@ -17,8 +17,8 @@ Future<Response> onRequest(RequestContext context) async {
     return Response.json(
       body: {
         'success': true,
-        'message': 'Product types fetched successfully',
-        'data': types.map((t) => t.toJson()).toList(),
+        'message': 'Product sub type fetch successfully.',
+        'sub_product_types': types.map((t) => t.toJson()).toList(),
       },
     );
   } catch (error) {

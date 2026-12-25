@@ -38,6 +38,17 @@ Future<Response> onRequest(RequestContext context, String adminId) async {
         );
       }
 
+      final raw = await context.request.json();
+      final body = raw is Map<String, dynamic>
+          ? raw
+          : Map<String, dynamic>.from(raw as Map);
+      if (body['permissions'] is! Map) {
+        return Response.json(
+          statusCode: HttpStatus.badRequest,
+          body: {'message': 'Permissions are required'},
+        );
+      }
+
       final adminExists = await MongoClient.instance
           .collection('admins')
           .findOne(where.id(adminObjId));
@@ -48,13 +59,7 @@ Future<Response> onRequest(RequestContext context, String adminId) async {
         );
       }
 
-      final raw = await context.request.json();
-      final body = raw is Map<String, dynamic>
-          ? raw
-          : Map<String, dynamic>.from(raw as Map);
-      final permsData = body['permissions'] is Map
-          ? Map<String, dynamic>.from(body['permissions'] as Map)
-          : body;
+      final permsData = Map<String, dynamic>.from(body['permissions'] as Map);
 
       final updated = await repo.updateAdminPermissions(adminId, permsData);
 

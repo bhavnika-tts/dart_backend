@@ -14,12 +14,7 @@ Future<Response> onRequest(RequestContext context) async {
 
   try {
     final list = await UserService.instance.getOccupations();
-    return Response.json(
-      body: {
-        'message': 'Occupations fetched successfully',
-        'occupations': list,
-      },
-    );
+    return Response.json(body: list);
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,

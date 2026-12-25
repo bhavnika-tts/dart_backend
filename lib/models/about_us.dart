@@ -93,6 +93,7 @@ class AboutUs {
         'our_values': ourValues.map((e) => e.toMap()).toList(),
         'name': name,
         'tag_line': tagLine,
+        '__v': 0,
         if (createdAt != null) 'createdAt': ModelHelpers.toIsoString(createdAt),
         if (updatedAt != null) 'updatedAt': ModelHelpers.toIsoString(updatedAt),
       };

@@ -20,8 +20,9 @@ Future<Response> onRequest(
         await ProductRepository.instance.getSubProductTypes(subProductTypeId);
     return Response.json(
       body: {
-        'message': 'Sub product types fetched successfully',
-        'data': list.map((s) => s.toJson()).toList(),
+        'success': true,
+        'message': 'sub product type fetch successfully.',
+        'sub_product_types': list.map((s) => s.toJson()).toList(),
       },
     );
   } catch (error) {

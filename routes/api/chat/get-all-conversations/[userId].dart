@@ -12,10 +12,11 @@ Future<Response> onRequest(RequestContext context, String userId) async {
     final conversations = await service.getUserConversations(userId);
 
     return Response.json(
+      statusCode: HttpStatus.ok,
       body: {
-        'success': true,
         'message': 'Conversations fetched successfully',
-        'conversations': conversations,
+        'status': 200,
+        'data': conversations,
       },
     );
   } catch (error) {
