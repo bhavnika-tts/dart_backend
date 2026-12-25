@@ -7,9 +7,9 @@ WORKDIR /app
 RUN dart pub global activate dart_frog_cli
 ENV PATH="$PATH:/root/.pub-cache/bin"
 
-# Cache dependencies first
-COPY pubspec.yaml pubspec.lock ./
-RUN dart pub get --offline || dart pub get
+# Cache dependencies first (pubspec.lock is optional / may be gitignored)
+COPY pubspec.yaml pubspec.loc[k] ./
+RUN dart pub get
 
 # Copy application source
 COPY . .
@@ -17,7 +17,7 @@ COPY . .
 # Generate production server bundle & AOT native binary
 RUN dart_frog build
 WORKDIR /app/build
-RUN dart pub get --offline || dart pub get
+RUN dart pub get
 RUN dart compile exe bin/server.dart -o bin/server
 
 # ── Stage 2: Minimal production runtime ───────────────────────────────────────
