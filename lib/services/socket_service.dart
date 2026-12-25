@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:dart_frog_backend/services/socketio_adapter.dart';
 import 'package:dart_frog_web_socket/dart_frog_web_socket.dart';
 
 /// Hub managing real-time WebSocket connections, room subscriptions, presence, and event broadcasting.
@@ -140,8 +141,10 @@ class SocketService {
     _roomMembers[roomName]?.remove(socketId);
   }
 
-  /// Emits an event to all sockets in a room.
+  /// Emits an event to all sockets in a room (both raw `/ws` and Socket.IO v4).
   void emitToRoom(String roomName, String event, dynamic data) {
+    SocketIoAdapter.instance.emitToRoom(roomName, event, data);
+
     final members = _roomMembers[roomName];
     if (members == null || members.isEmpty) return;
 
@@ -179,8 +182,10 @@ class SocketService {
     }
   }
 
-  /// Broadcasts an event to all connected clients.
+  /// Broadcasts an event to all connected clients (both raw `/ws` and Socket.IO v4).
   void broadcastEvent(String event, dynamic data) {
+    SocketIoAdapter.instance.broadcastEvent(event, data);
+
     final message = jsonEncode({
       'event': event,
       'data': data,
