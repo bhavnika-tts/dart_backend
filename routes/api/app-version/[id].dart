@@ -12,7 +12,7 @@ Future<Response> onRequest(RequestContext context, String id) async {
       if (version == null) {
         return Response.json(
           statusCode: HttpStatus.notFound,
-          body: {'message': 'Version not found'},
+          body: {'status': 'fail', 'message': 'Version not found'},
         );
       }
       return Response.json(body: version.toJson());
@@ -29,7 +29,7 @@ Future<Response> onRequest(RequestContext context, String id) async {
       if (updated == null) {
         return Response.json(
           statusCode: HttpStatus.notFound,
-          body: {'message': 'Version not found'},
+          body: {'status': 'fail', 'message': 'Version not found'},
         );
       }
       return Response.json(body: updated.toJson());
@@ -47,11 +47,18 @@ Future<Response> onRequest(RequestContext context, String id) async {
     }
   } else if (method == HttpMethod.delete) {
     try {
+      final existing = await service.getVersionById(id);
+      if (existing == null) {
+        return Response.json(
+          statusCode: HttpStatus.notFound,
+          body: {'status': 'fail', 'message': 'Version not found'},
+        );
+      }
       final ok = await service.deleteVersion(id);
       if (!ok) {
         return Response.json(
           statusCode: HttpStatus.notFound,
-          body: {'message': 'Version not found'},
+          body: {'status': 'fail', 'message': 'Version not found'},
         );
       }
       return Response.json(body: {'message': 'Version deleted successfully'});

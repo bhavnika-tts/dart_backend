@@ -26,8 +26,7 @@ Future<Response> onRequest(RequestContext context) async {
     return Response.json(
       body: {
         'success': true,
-        'count': reports.length,
-        'reports': reports.map((r) => r.toJson()).toList(),
+        'data': reports.map((r) => r.toJson()).toList(),
       },
     );
   } catch (error) {

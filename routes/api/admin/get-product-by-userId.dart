@@ -38,8 +38,8 @@ Future<Response> onRequest(RequestContext context) async {
 
     return Response.json(
       body: {
-        'message': 'Products fetched successfully',
-        'data': docs.map(_serialize).toList(),
+        'message': 'User products fetched successfully',
+        'products': docs.map(_serialize).toList(),
       },
     );
   } catch (error) {

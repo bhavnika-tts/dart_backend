@@ -27,7 +27,6 @@ Future<Response> onRequest(RequestContext context) async {
 
     return Response.json(
       body: {
-        'success': true,
         'message': 'User products fetched successfully',
         'products': products,
       },

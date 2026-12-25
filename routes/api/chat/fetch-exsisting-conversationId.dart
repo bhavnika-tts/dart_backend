@@ -33,7 +33,10 @@ Future<Response> onRequest(RequestContext context) async {
     if (senderId.isEmpty || receiverId.isEmpty) {
       return Response.json(
         statusCode: HttpStatus.badRequest,
-        body: {'message': 'userId and productUserId are required'},
+        body: {
+          'message': 'userId, productUserId, and productId are required',
+          'status': 400,
+        },
       );
     }
 

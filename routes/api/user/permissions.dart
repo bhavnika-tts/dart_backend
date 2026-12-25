@@ -20,7 +20,12 @@ Future<Response> onRequest(RequestContext context) async {
     }
 
     final permissions = await UserService.instance.getUserPermissions(claims.userId);
-    return Response.json(body: permissions);
+    return Response.json(
+      body: {
+        'success': true,
+        'permissions': permissions,
+      },
+    );
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,

@@ -52,10 +52,11 @@ Future<Response> handleGetProduct(RequestContext context) async {
         )
         .toList();
 
+    final data = docs.map(_serialize).toList();
     return Response.json(
       body: {
-        'message': 'Products fetched successfully',
-        'data': docs.map(_serialize).toList(),
+        'products': data,
+        'productCount': data.length,
       },
     );
   } catch (error) {

@@ -10,6 +10,22 @@ Future<Response> onRequest(RequestContext context) async {
   }
 
   try {
+    final contentType = context.request.headers['content-type'] ?? '';
+    if (!contentType.contains('multipart/form-data')) {
+      return Response.json(
+        statusCode: HttpStatus.badRequest,
+        body: {
+          'message': 'Missing required fields',
+          'missingFields': [
+            'productId',
+            'type',
+            'image (multipart file)',
+            'status',
+          ],
+        },
+      );
+    }
+
     final formData = await context.request.formData();
     final fields = formData.fields;
 

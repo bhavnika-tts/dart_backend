@@ -12,7 +12,7 @@ Future<Response> onRequest(RequestContext context, String id) async {
       if (item == null) {
         return Response.json(
           statusCode: HttpStatus.notFound,
-          body: {'success': false, 'message': 'Feature request not found'},
+          body: {'status': 'fail', 'message': 'Feature request not found'},
         );
       }
       return Response.json(
@@ -29,11 +29,18 @@ Future<Response> onRequest(RequestContext context, String id) async {
     }
   } else if (method == HttpMethod.delete) {
     try {
+      final existing = await repository.findById(id);
+      if (existing == null) {
+        return Response.json(
+          statusCode: HttpStatus.notFound,
+          body: {'status': 'fail', 'message': 'Feature request not found'},
+        );
+      }
       final ok = await repository.delete(id);
       if (!ok) {
         return Response.json(
           statusCode: HttpStatus.notFound,
-          body: {'success': false, 'message': 'Feature request not found'},
+          body: {'status': 'fail', 'message': 'Feature request not found'},
         );
       }
       return Response.json(
