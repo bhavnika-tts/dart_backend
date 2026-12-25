@@ -31,8 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Copy Dart AOT runtime shared libs and compiled executable
-COPY --from=build /runtime/ /
+# Copy compiled Dart AOT native executable (debian:bookworm-slim provides libc/libm/libdl/libpthread)
 COPY --from=build /app/build/bin/server /app/server
 
 # Writable public/uploads directory
