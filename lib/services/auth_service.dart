@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:typed_data';
+import '../core/auth/auth_middleware.dart';
 import '../core/config/env.dart';
 import '../core/security/crypto.dart';
 import '../core/security/jwt_service.dart';
@@ -74,6 +75,7 @@ class AuthService {
     await _userRepo.update(user.id!, {
       'sessionToken': sessionToken,
     });
+    await AuthMiddleware.invalidateUserCache(user.id!);
 
     final token = _jwt.signToken(
       userId: user.id!,
@@ -102,6 +104,10 @@ class AuthService {
 
     // Sign ImageKit URLs
     final signedUser = _imageKit.signImageKitUrls(userJson) as Map<String, dynamic>;
+    signedUser['userId'] = user.id;
+    signedUser['district'] = user.city;
+    signedUser['read'] = user.readPermissions;
+    signedUser['write'] = user.writePermissions;
     signedUser['verificationType'] = verificationType;
     signedUser['requiresVerification'] = requiresVerification;
 

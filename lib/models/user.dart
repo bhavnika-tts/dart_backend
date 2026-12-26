@@ -83,7 +83,7 @@ class User {
       occupationId: ModelHelpers.idToString(bson['occupationId']),
       country: ModelHelpers.parseStringList(bson['country']),
       state: ModelHelpers.parseStringList(bson['state']),
-      city: ModelHelpers.parseStringList(bson['city']),
+      city: ModelHelpers.parseStringList(bson['city'] ?? bson['district']),
       area: ModelHelpers.parseStringList(bson['area']),
       street1: ModelHelpers.parseStringList(bson['street1']),
       street2: ModelHelpers.parseStringList(bson['street2']),
@@ -124,6 +124,8 @@ class User {
           [],
       createdAt: ModelHelpers.parseDateTime(bson['createdAt']),
       updatedAt: ModelHelpers.parseDateTime(bson['updatedAt']),
+      readPermissions: ModelHelpers.parseStringList(bson['read']),
+      writePermissions: ModelHelpers.parseStringList(bson['write']),
     );
   }
 
@@ -234,8 +236,8 @@ class User {
       'isOnline': isOnline,
       if (lastSeen != null) 'lastSeen': ModelHelpers.toIsoString(lastSeen),
       'favorite': favorite.map((e) => e.toJson()).toList(),
-      if (readPermissions.isNotEmpty) 'read': readPermissions,
-      if (writePermissions.isNotEmpty) 'write': writePermissions,
+      'read': readPermissions,
+      'write': writePermissions,
       if (createdAt != null) 'createdAt': ModelHelpers.toIsoString(createdAt),
       if (updatedAt != null) 'updatedAt': ModelHelpers.toIsoString(updatedAt),
     };
