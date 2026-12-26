@@ -56,6 +56,10 @@ Future<Response> onRequest(RequestContext context) async {
       }
     }
 
+    if (product is Map<String, dynamic>) {
+      result['product'] = await _formatProductDetailForFlutter(product);
+    }
+
     return Response.json(body: result);
   } catch (error) {
     final msg = error is StateError ? error.message : error.toString();
@@ -100,4 +104,119 @@ Future<bool> _canUserViewProductOwner({
   } catch (_) {
     return false;
   }
+}
+
+const _reservedSpecKeys = <String>{
+  '_id',
+  'price',
+  'adTitle',
+  'title',
+  'description',
+  'images',
+  'createdAt',
+  'updatedAt',
+  'isActive',
+  'isDeleted',
+  'area',
+  'city',
+  'state',
+  'country',
+  'location',
+  'view_count',
+  '__v',
+};
+
+/// Formats a product detail document to match Node.js `getProductById` exactly:
+/// - populates `productType` and `subProductType` objects
+/// - flattens `specs` into root (skipping reserved keys)
+/// - wraps `price`, `adTitle`, `title`, `description`, `area`, `city`, `state`,
+///   `country` in single-element arrays as expected by Flutter detail models.
+Future<Map<String, dynamic>> _formatProductDetailForFlutter(
+  Map<String, dynamic> product,
+) async {
+  final mongo = MongoClient.instance;
+  final out = Map<String, dynamic>.from(product);
+
+  // 1. Flatten specs into root (matches Node controller/product.js:995-1004)
+  final specs = product['specs'];
+  if (specs is Map) {
+    for (final entry in specs.entries) {
+      final k = entry.key.toString();
+      if (!_reservedSpecKeys.contains(k) && !k.startsWith('location[')) {
+        out[k] = entry.value;
+      }
+    }
+  }
+
+  // 2. Populate productType object
+  final ptRaw = product['productType'];
+  if (ptRaw is String && ptRaw.isNotEmpty) {
+    final ptObjId = ModelHelpers.toObjectId(ptRaw);
+    if (ptObjId != null) {
+      final ptDoc = await mongo.collection('producttypes').findOne(where.id(ptObjId));
+      if (ptDoc != null) {
+        out['productType'] = _serializeDoc(ptDoc);
+      }
+    }
+  }
+
+  // 3. Populate subProductType object
+  final sptRaw = product['subProductType'];
+  if (sptRaw is String && sptRaw.isNotEmpty) {
+    final sptObjId = ModelHelpers.toObjectId(sptRaw);
+    if (sptObjId != null) {
+      final sptDoc = await mongo.collection('subproducttypes').findOne(where.id(sptObjId));
+      if (sptDoc != null) {
+        out['subProductType'] = _serializeDoc(sptDoc);
+      }
+    }
+  }
+
+  // 4. Populate userId with seller user object (keep `user` as well for compat)
+  if (product['user'] is Map) {
+    final uMap = Map<String, dynamic>.from(product['user'] as Map);
+    final uid = ModelHelpers.idToString(uMap['userId'] ?? product['userId']);
+    if (uid != null && uid.isNotEmpty) {
+      uMap['_id'] ??= uid;
+      uMap['userId'] ??= uid;
+    }
+    out['userId'] = uMap;
+  }
+
+  // 5. Wrap unified scalar fields in arrays (matches Node controller/product.js:1018-1027)
+  final price = product['price'];
+  final title = product['title'];
+  final desc = product['description'];
+  final areaLatest = product['areaLatest']?.toString() ?? '';
+  final cityLatest = product['cityLatest']?.toString() ?? '';
+  final stateLatest = product['stateLatest']?.toString() ?? '';
+  final countryLatest = product['countryLatest']?.toString() ?? '';
+
+  out['price'] = price != null ? [price] : <dynamic>[];
+  out['adTitle'] = (title != null && title.toString().isNotEmpty) ? [title] : <dynamic>[];
+  out['title'] = (title != null && title.toString().isNotEmpty) ? [title] : <dynamic>[];
+  out['description'] = (desc != null && desc.toString().isNotEmpty) ? [desc] : <dynamic>[];
+  out['area'] = areaLatest.isNotEmpty ? [areaLatest] : <dynamic>[];
+  out['city'] = cityLatest.isNotEmpty ? [cityLatest] : <dynamic>[];
+  out['state'] = stateLatest.isNotEmpty ? [stateLatest] : <dynamic>[];
+  out['country'] = countryLatest.isNotEmpty ? [countryLatest] : <dynamic>[];
+
+  return out;
+}
+
+Map<String, dynamic> _serializeDoc(Map<String, dynamic> doc) {
+  final out = <String, dynamic>{};
+  for (final entry in doc.entries) {
+    out[entry.key] = _serializeVal(entry.value);
+  }
+  return out;
+}
+
+dynamic _serializeVal(dynamic v) {
+  if (v is ObjectId) return v.oid;
+  if (v is DateTime) return v.toUtc().toIso8601String();
+  if (v is Map<String, dynamic>) return _serializeDoc(v);
+  if (v is Map) return v.map((k, val) => MapEntry(k.toString(), _serializeVal(val)));
+  if (v is List) return v.map(_serializeVal).toList();
+  return v;
 }
