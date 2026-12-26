@@ -289,8 +289,12 @@ class ProductRepository {
     for (final t in types) {
       final subs = await getSubProductTypes(t.id!);
       result.add({
-        ...t.toJson(),
-        'subProductTypes': subs.map((s) => s.toJson()).toList(),
+        '_id': t.id,
+        'name': t.name,
+        'modelName': t.modelName,
+        'subCategory': subs
+            .map((s) => {'_id': s.id, 'name': s.name})
+            .toList(),
       });
     }
 
