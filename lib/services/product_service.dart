@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import '../models/model_helpers.dart';
 import '../models/product.dart';
@@ -165,10 +166,111 @@ class ProductService {
       }
     }
 
+    // Build clean root updates and merge dynamic fields into `specs`
     final updates = <String, dynamic>{
-      ...rawData,
       'images': imagesList,
     };
+
+    final newTitle = rawData['title']?.toString().trim() ??
+        rawData['adTitle']?.toString().trim() ??
+        rawData['ad_title']?.toString().trim();
+    if (newTitle != null && newTitle.isNotEmpty) {
+      updates['title'] = newTitle;
+    }
+
+    final newDesc = rawData['description']?.toString() ??
+        rawData['desc']?.toString() ??
+        rawData['ad_description']?.toString();
+    if (newDesc != null) {
+      updates['description'] = newDesc;
+    }
+
+    if (rawData['price'] != null) {
+      final parsedPrice = double.tryParse(rawData['price'].toString().trim());
+      if (parsedPrice != null) {
+        updates['price'] = parsedPrice;
+      }
+    }
+
+    final newCategory = rawData['categories']?.toString().trim();
+    if (newCategory != null && newCategory.isNotEmpty) {
+      updates['categories'] = newCategory;
+    }
+
+    final newArea = (rawData['area'] ?? rawData['areaLatest'])?.toString().trim();
+    if (newArea != null && newArea.isNotEmpty) updates['areaLatest'] = newArea;
+
+    final newCity = (rawData['city'] ?? rawData['district'] ?? rawData['cityLatest'])?.toString().trim();
+    if (newCity != null && newCity.isNotEmpty) updates['cityLatest'] = newCity;
+
+    final newState = (rawData['state'] ?? rawData['stateLatest'])?.toString().trim();
+    if (newState != null && newState.isNotEmpty) updates['stateLatest'] = newState;
+
+    final newCountry = (rawData['country'] ?? rawData['countryLatest'])?.toString().trim();
+    if (newCountry != null && newCountry.isNotEmpty) updates['countryLatest'] = newCountry;
+
+    // Parse GeoJSON location if supplied in multipart form fields
+    final coordsRaw = rawData['location[coordinates]'];
+    if (coordsRaw != null) {
+      try {
+        final decoded = coordsRaw is String ? jsonDecode(coordsRaw) : coordsRaw;
+        if (decoded is List && decoded.length >= 2) {
+          final lng = double.tryParse(decoded[0].toString());
+          final lat = double.tryParse(decoded[1].toString());
+          if (lng != null && lat != null) {
+            updates['location'] = {
+              'type': 'Point',
+              'coordinates': [lng, lat],
+            };
+          }
+        }
+      } catch (_) {}
+    } else if (rawData['location[coordinates][0]'] != null &&
+        rawData['location[coordinates][1]'] != null) {
+      final lng = double.tryParse(rawData['location[coordinates][0]'].toString());
+      final lat = double.tryParse(rawData['location[coordinates][1]'].toString());
+      if (lng != null && lat != null) {
+        updates['location'] = {
+          'type': 'Point',
+          'coordinates': [lng, lat],
+        };
+      }
+    }
+
+    // Preserve ObjectId type for productType / subProductType if updated
+    if (rawData['productType'] != null) {
+      final ptObj = ModelHelpers.toObjectId(rawData['productType']);
+      if (ptObj != null) updates['productType'] = ptObj;
+    }
+    if (rawData['subProductType'] != null) {
+      final sptObj = ModelHelpers.toObjectId(rawData['subProductType']);
+      if (sptObj != null) updates['subProductType'] = sptObj;
+    }
+
+    // Merge all dynamic spec fields (brand, model, condition, etc.) into `specs`
+    const skipSpecKeys = <String>{
+      '_id',
+      'id',
+      'productId',
+      'userId',
+      'images',
+      'location',
+      'data',
+      'createdAt',
+      'updatedAt',
+      'isActive',
+      'isDeleted',
+      'view_count',
+      '__v',
+    };
+    final mergedSpecs = Map<String, dynamic>.from(existing.specs);
+    for (final entry in rawData.entries) {
+      if (skipSpecKeys.contains(entry.key) || entry.key.startsWith('location[')) {
+        continue;
+      }
+      mergedSpecs[entry.key] = entry.value;
+    }
+    updates['specs'] = mergedSpecs;
 
     final updated = await _productRepo.update(productId, updates);
     final signed = _imageKit.signImageKitUrls(updated!.toJson()) as Map<String, dynamic>;
