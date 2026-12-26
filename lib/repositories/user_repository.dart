@@ -17,6 +17,7 @@ class UserRepository {
 
   DbCollection get _usersCollection => _mongoClient.collection('users');
   DbCollection get _categoriesCollection => _mongoClient.collection('usercategorypermissions');
+  DbCollection get _productCategoriesCollection => _mongoClient.collection('productcategories');
   DbCollection get _restrictionsCollection => _mongoClient.collection('categoryrestrictions');
   DbCollection get _occupationsCollection => _mongoClient.collection('occupations');
 
@@ -101,18 +102,45 @@ class UserRepository {
     return UserCategoryPermission.fromBson(doc);
   }
 
-  Future<({List<String> read, List<String> write})> getUserPermissions(String userId) async {
+  /// Resolves a list of ProductCategory ObjectIds (or labels) to label strings.
+  Future<List<String>> resolveCategoryLabels(List<String> values) async {
+    if (values.isEmpty) return <String>[];
+    final objIds = values
+        .map(ModelHelpers.toObjectId)
+        .whereType<ObjectId>()
+        .toList();
+    final labelMap = <String, String>{};
+    if (objIds.isNotEmpty) {
+      final docs = await _productCategoriesCollection
+          .find(where.oneFrom('_id', objIds))
+          .toList();
+      for (final d in docs) {
+        final idStr = ModelHelpers.idToString(d['_id']);
+        final label = (d['label'] ?? d['name'])?.toString();
+        if (idStr != null && label != null && label.isNotEmpty) {
+          labelMap[idStr] = label;
+        }
+      }
+    }
+    return values
+        .map((v) => labelMap[v] ?? v)
+        .toList();
+  }
+
+  Future<({String userCategory, List<String> read, List<String> write})> getUserPermissions(String userId) async {
     final user = await findById(userId);
     if (user == null || user.userCategory == null) {
-      return (read: <String>[], write: <String>[]);
+      return (userCategory: '', read: <String>[], write: <String>[]);
     }
 
     final category = await getCategoryByKey(user.userCategory!);
     if (category == null) {
-      return (read: <String>[], write: <String>[]);
+      return (userCategory: user.userCategory ?? '', read: <String>[], write: <String>[]);
     }
 
-    return (read: category.read, write: category.write);
+    final readLabels = await resolveCategoryLabels(category.read);
+    final writeLabels = await resolveCategoryLabels(category.write);
+    return (userCategory: user.userCategory ?? '', read: readLabels, write: writeLabels);
   }
 
   Future<List<String>> getAllowedProductTypes(String userId) async {

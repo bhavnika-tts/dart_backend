@@ -85,14 +85,22 @@ class AuthService {
       tokenVersion: user.tokenVersion,
     );
 
-    // Populate category verification details
+    // Populate category verification details and resolve read/write labels
     var verificationType = 'none';
     var requiresVerification = false;
+    var readLabels = user.readPermissions;
+    var writeLabels = user.writePermissions;
     if (user.userCategory != null) {
       final categoryDoc = await _userRepo.getCategoryByKey(user.userCategory!);
       if (categoryDoc != null) {
         verificationType = categoryDoc.verificationType;
         requiresVerification = categoryDoc.requiresAdminVerification;
+        if (categoryDoc.read.isNotEmpty) {
+          readLabels = await _userRepo.resolveCategoryLabels(categoryDoc.read);
+        }
+        if (categoryDoc.write.isNotEmpty) {
+          writeLabels = await _userRepo.resolveCategoryLabels(categoryDoc.write);
+        }
       }
     }
 
@@ -106,8 +114,8 @@ class AuthService {
     final signedUser = _imageKit.signImageKitUrls(userJson) as Map<String, dynamic>;
     signedUser['userId'] = user.id;
     signedUser['district'] = user.city;
-    signedUser['read'] = user.readPermissions;
-    signedUser['write'] = user.writePermissions;
+    signedUser['read'] = readLabels;
+    signedUser['write'] = writeLabels;
     signedUser['verificationType'] = verificationType;
     signedUser['requiresVerification'] = requiresVerification;
 

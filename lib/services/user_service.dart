@@ -154,7 +154,7 @@ class UserService {
   Future<Map<String, dynamic>> getUserPermissions(String userId) async {
     final perms = await _userRepo.getUserPermissions(userId);
     return {
-      'success': true,
+      'userCategory': perms.userCategory,
       'read': perms.read,
       'write': perms.write,
     };
