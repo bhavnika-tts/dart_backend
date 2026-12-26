@@ -34,6 +34,18 @@ class UserService {
     userJson['aadharNumber'] = maskedAadhaar;
 
     final signedUser = _imageKit.signImageKitUrls(userJson) as Map<String, dynamic>;
+
+    // Populate occupationId object to match Node's `.populate("occupationId")`
+    if (user.occupationId != null && user.occupationId!.isNotEmpty) {
+      final occ = await _userRepo.getOccupationById(user.occupationId!);
+      signedUser['occupationId'] = occ != null ? occ.toJson() : null;
+    }
+
+    // Resolve read/write category labels to match Node's populated userCategoryId
+    final perms = await _userRepo.getUserPermissions(userId);
+    signedUser['read'] = perms.read;
+    signedUser['write'] = perms.write;
+
     return {
       'success': true,
       'user': signedUser,

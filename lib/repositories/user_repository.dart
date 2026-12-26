@@ -161,6 +161,14 @@ class UserRepository {
     return [];
   }
 
+  Future<Occupation?> getOccupationById(String id) async {
+    final objId = ModelHelpers.toObjectId(id);
+    if (objId == null) return null;
+    final doc = await _occupationsCollection.findOne(where.id(objId));
+    if (doc == null) return null;
+    return Occupation.fromBson(doc);
+  }
+
   Future<List<Occupation>> getOccupations() async {
     final cursor = _occupationsCollection.find(where.sortBy('name'));
     final list = await cursor.toList();
