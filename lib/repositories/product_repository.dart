@@ -180,14 +180,12 @@ class ProductRepository {
       }
     }
 
-    if (state != null && state.isNotEmpty) {
-      selector = selector.match('location.state', state, caseInsensitive: true);
-    }
-    if (district != null && district.isNotEmpty) {
-      selector = selector.match('location.district', district, caseInsensitive: true);
-    }
     if (locationName != null && locationName.isNotEmpty) {
-      selector = selector.match('location.locationName', locationName, caseInsensitive: true);
+      selector = selector.eq('areaLatest', locationName);
+    } else if (district != null && district.isNotEmpty) {
+      selector = selector.eq('cityLatest', district);
+    } else if (state != null && state.isNotEmpty) {
+      selector = selector.eq('stateLatest', state);
     }
 
     if (search != null && search.isNotEmpty) {

@@ -33,8 +33,13 @@ Future<Response> onRequest(RequestContext context) async {
     final search = query['search'];
     final category = query['category'] ?? query['categories'];
     final state = query['state'] ?? context.request.headers['state'];
-    final district = query['district'] ?? context.request.headers['district'];
-    final locationName = query['locationName'] ?? context.request.headers['area'];
+    final district = query['district'] ??
+        query['city'] ??
+        context.request.headers['city'] ??
+        context.request.headers['district'];
+    final locationName = query['locationName'] ??
+        query['area'] ??
+        context.request.headers['area'];
 
     final service = ProductService.instance;
     final result = await service.getAllProducts(
