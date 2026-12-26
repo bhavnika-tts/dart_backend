@@ -77,13 +77,21 @@ Future<Response> onRequest(RequestContext context) async {
         }
       }
 
-      // Fetch fields for category
-      final allDocs = await metaCol.find(where.eq('productType', productType)).toList();
+      // Fetch fields for category (handle both ObjectId and string productType)
+      final ptValues = <dynamic>[productType];
+      if (ptObjId != null) ptValues.add(ptObjId);
+      final allDocs = await metaCol
+          .find(where.oneFrom('productType', ptValues))
+          .toList();
       final filteredDocs = allDocs.where((doc) {
         if (all != 'true' && doc['isHidden'] == true) return false;
-        final docSubTypes = (doc['subProductTypes'] as List?)?.map((e) => e.toString()).toList() ?? [];
-        final docSub = doc['subProductType']?.toString();
-        final hasSub = docSubTypes.any((st) => allowedSubTypes.contains(st)) ||
+        final docSubTypes = (doc['subProductTypes'] as List?)
+                ?.map(ModelHelpers.idToString)
+                .whereType<String>()
+                .toList() ??
+            [];
+        final docSub = ModelHelpers.idToString(doc['subProductType']);
+        final hasSub = docSubTypes.any(allowedSubTypes.contains) ||
             (docSub != null && allowedSubTypes.contains(docSub));
         return hasSub;
       }).toList();
@@ -105,7 +113,11 @@ Future<Response> onRequest(RequestContext context) async {
       rawFields = fieldMap.values.toList()
         ..sort((a, b) => ((a['displayOrder'] as num?) ?? 0).compareTo((b['displayOrder'] as num?) ?? 0));
     } else {
-      final allDocs = await metaCol.find(where.eq('productType', productType)).toList();
+      final ptValues = <dynamic>[productType];
+      if (ptObjId != null) ptValues.add(ptObjId);
+      final allDocs = await metaCol
+          .find(where.oneFrom('productType', ptValues))
+          .toList();
       rawFields = allDocs.where((doc) {
         if (all != 'true') {
           if (doc['isHidden'] == true) return false;
