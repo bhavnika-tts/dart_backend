@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:dart_frog_backend/core/config/env.dart';
+import 'dart:io';
 import 'package:resp_client/resp_client.dart';
 import 'package:resp_client/resp_commands.dart';
 import 'package:resp_client/resp_server.dart';
@@ -8,13 +8,16 @@ import 'package:resp_client/resp_server.dart';
 /// Redis client service supporting distributed caching, TTL expiration,
 /// and automatic in-memory fallback if Redis is unreachable.
 class RedisService {
-  RedisService({String? url}) : _url = url ?? EnvConfig.instance.redisUrl;
+  RedisService({String? url}) : _overrideUrl = url;
 
-  final String _url;
+  final String? _overrideUrl;
   RespCommandsTier2? _client;
   RespServerConnection? _subConnection;
   bool _isConnected = false;
   bool _isConnecting = false;
+  bool _loggedMissingUrl = false;
+  DateTime? _lastAttemptAt;
+  static const Duration _retryCooldown = Duration(seconds: 60);
   final Map<String, List<void Function(String)>> _channelListeners = {};
 
   // In-memory fallback cache with TTL expiration
@@ -22,12 +25,28 @@ class RedisService {
 
   bool get isConnected => _isConnected;
 
-  /// Connect to Redis instance (safe to call multiple times)
+  /// Connect to Redis instance (safe to call multiple times; backs off when unreachable)
   Future<void> connect() async {
     if (_isConnected || _isConnecting) return;
+
+    final envRedisUrl = _overrideUrl ?? Platform.environment['REDIS_URL']?.trim();
+    if (envRedisUrl == null || envRedisUrl.isEmpty) {
+      if (!_loggedMissingUrl) {
+        _loggedMissingUrl = true;
+        print('ℹ️ REDIS_URL not configured — using in-memory cache & single-instance Socket.IO.');
+      }
+      return;
+    }
+
+    if (_lastAttemptAt != null &&
+        DateTime.now().difference(_lastAttemptAt!) < _retryCooldown) {
+      return;
+    }
+
     _isConnecting = true;
+    _lastAttemptAt = DateTime.now();
     try {
-      final uri = Uri.parse(_url);
+      final uri = Uri.parse(envRedisUrl);
       final host = uri.host.isNotEmpty ? uri.host : 'localhost';
       final port = uri.port != 0 ? uri.port : 6379;
 
@@ -42,7 +61,7 @@ class RedisService {
       print('✅ Redis Client Connected ($host:$port)');
     } catch (e) {
       _isConnected = false;
-      print('⚠️ Could not connect to Redis at startup (falling back to in-memory store): $e');
+      print('⚠️ Could not connect to Redis (falling back to in-memory store, retrying in 60s): $e');
     } finally {
       _isConnecting = false;
     }
@@ -236,8 +255,13 @@ class RedisService {
       return;
     }
 
+    final envRedisUrl = _overrideUrl ?? Platform.environment['REDIS_URL']?.trim();
+    if (envRedisUrl == null || envRedisUrl.isEmpty) {
+      return;
+    }
+
     try {
-      final uri = Uri.parse(_url);
+      final uri = Uri.parse(envRedisUrl);
       final host = uri.host.isNotEmpty ? uri.host : 'localhost';
       final port = uri.port != 0 ? uri.port : 6379;
       final conn = await connectSocket(
