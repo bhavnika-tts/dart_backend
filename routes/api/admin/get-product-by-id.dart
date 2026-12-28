@@ -100,10 +100,45 @@ Future<Response> onRequest(RequestContext context) async {
       }
     }
 
+    const excludeFromSpecs = <String>{
+      '_id',
+      'id',
+      'productId',
+      'userId',
+      'productType',
+      'subProductType',
+      'categories',
+      'modelName',
+      'price',
+      'title',
+      'adTitle',
+      'ad_title',
+      'product_title',
+      'productTitle',
+      'description',
+      'desc',
+      'ad_description',
+      'images',
+      'location',
+      'area',
+      'city',
+      'state',
+      'country',
+      'pincode',
+      'street1',
+      'street2',
+      'isActive',
+      'isDeleted',
+      'view_count',
+      'createdAt',
+      'updatedAt',
+      '__v',
+    };
     final rawSpecs = baseProduct['specs'] is Map ? Map<String, dynamic>.from(baseProduct['specs'] as Map) : <String, dynamic>{};
     final specsObj = <String, dynamic>{
       for (final e in rawSpecs.entries)
-        if (!e.key.startsWith('location[')) e.key: e.value,
+        if (!excludeFromSpecs.contains(e.key) && !e.key.startsWith('location['))
+          e.key: e.value,
     };
 
     final brand = specsObj['brand']?.toString();
@@ -139,6 +174,7 @@ Future<Response> onRequest(RequestContext context) async {
     sanitizedBase['userId'] = userMap ?? sanitizedBase['userId'];
     sanitizedBase['productType'] = ptMap ?? sanitizedBase['productType'];
     sanitizedBase['subProductType'] = sptMap ?? sanitizedBase['subProductType'];
+    sanitizedBase['specs'] = specsObj;
 
     if (sanitizedBase['createdAt'] is DateTime) {
       sanitizedBase['createdAt'] = (sanitizedBase['createdAt'] as DateTime).toIso8601String();
