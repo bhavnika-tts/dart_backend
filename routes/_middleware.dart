@@ -40,6 +40,13 @@ Handler middleware(Handler handler) {
         } catch (_) {}
       }
 
+      // Lazy non-blocking Redis connection for caching, rate limiting, and Pub/Sub
+      if (!RedisService.instance.isConnected) {
+        try {
+          await RedisService.instance.connect();
+        } catch (_) {}
+      }
+
       // Execute inner handler pipeline with injected core services
       final response = await handler(
         context

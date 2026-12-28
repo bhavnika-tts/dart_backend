@@ -77,6 +77,8 @@ class MongoClient {
       );
       _db = db;
       print('✅ Connected to MongoDB successfully.');
+      // Ensure hot-query indexes in the background without blocking startup
+      unawaited(ensureIndexes(db));
       completer.complete(db);
       return db;
     } catch (e, st) {
@@ -84,6 +86,39 @@ class MongoClient {
       completer.completeError(e);
       _connectCompleter = null;
       rethrow;
+    }
+  }
+
+  /// Idempotently creates indexes for hot query paths.
+  /// Errors (e.g. existing index with different options) are logged and ignored.
+  Future<void> ensureIndexes(Db db) async {
+    final specs = <({String collection, Map<String, dynamic> keys, String name})>[
+      (
+        collection: 'products',
+        keys: {'isDeleted': 1, 'isActive': 1, 'categories': 1, 'createdAt': -1},
+        name: 'idx_products_feed',
+      ),
+      (collection: 'products', keys: {'areaLatest': 1}, name: 'idx_products_area'),
+      (collection: 'products', keys: {'cityLatest': 1}, name: 'idx_products_city'),
+      (collection: 'products', keys: {'stateLatest': 1}, name: 'idx_products_state'),
+      (collection: 'products', keys: {'userId': 1}, name: 'idx_products_user'),
+      (collection: 'formmetadatas', keys: {'productType': 1}, name: 'idx_formmeta_pt'),
+      (
+        collection: 'subproducttypes',
+        keys: {'productType': 1, 'isDeleted': 1},
+        name: 'idx_subpt_pt_del',
+      ),
+    ];
+
+    for (final spec in specs) {
+      try {
+        await db.collection(spec.collection).createIndex(
+              keys: spec.keys,
+              name: spec.name,
+            );
+      } catch (_) {
+        // Ignore if index already exists or permissions restrict DDL
+      }
     }
   }
 

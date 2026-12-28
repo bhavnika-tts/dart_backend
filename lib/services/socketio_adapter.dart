@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
+import 'package:dart_frog_backend/core/redis/redis_client.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
 import 'package:dart_frog_backend/services/imagekit_service.dart';
@@ -27,13 +28,50 @@ class SocketIoAdapter {
 
   static const int pingIntervalMs = 25000;
   static const int pingTimeoutMs = 20000;
+  static const String _pubSubChannel = 'socketio:events';
+
+  final String _instanceId = _uuid.v4();
+  bool _pubSubInitialized = false;
 
   final Map<String, _SocketIoSession> _sessions = {};
   final Map<String, Set<String>> _roomMembers = {};
   final Map<String, Set<String>> _userSockets = {};
 
+  /// Lazily subscribes to the Redis Pub/Sub channel for multi-instance fan-out.
+  /// Safe to call on every request; gracefully falls back to single-instance mode.
+  void ensurePubSub() {
+    if (_pubSubInitialized) return;
+    _pubSubInitialized = true;
+    unawaited(
+      RedisService.instance.subscribe(_pubSubChannel, _handlePubSubMessage),
+    );
+  }
+
+  void _handlePubSubMessage(String raw) {
+    try {
+      final msg = jsonDecode(raw) as Map<String, dynamic>;
+      if (msg['origin'] == _instanceId) return; // Already delivered locally
+      final type = msg['type']?.toString();
+      final event = msg['event']?.toString();
+      if (event == null || event.isEmpty) return;
+      final data = msg['data'];
+
+      if (type == 'room') {
+        final room = msg['room']?.toString();
+        if (room != null && room.isNotEmpty) {
+          emitToRoom(room, event, data, fromPubSub: true);
+        }
+      } else if (type == 'broadcast') {
+        broadcastEvent(event, data, fromPubSub: true);
+      }
+    } catch (_) {
+      // Ignore malformed Pub/Sub payloads
+    }
+  }
+
   /// Main HTTP/WebSocket entry handler for `/socket.io/`.
   Future<Response> handleRequest(RequestContext context) async {
+    ensurePubSub();
     final req = context.request;
     final query = req.uri.queryParameters;
     final transport = query['transport'] ?? 'polling';
@@ -523,26 +561,69 @@ class SocketIoAdapter {
   }
 
   /// Emits an event to all Socket.IO v4 clients in [roomName].
-  void emitToRoom(String roomName, String event, dynamic data) {
-    final members = _roomMembers[roomName];
-    if (members == null || members.isEmpty) return;
-
+  /// Publishes to Redis Pub/Sub so other replicas deliver to their local sockets.
+  void emitToRoom(
+    String roomName,
+    String event,
+    dynamic data, {
+    bool fromPubSub = false,
+  }) {
     final signed = ImageKitService.instance.signImageKitUrls(data);
-    final frame = '42${jsonEncode([event, signed])}';
-    for (final sid in List<String>.from(members)) {
-      final s = _sessions[sid];
-      if (s != null) _sendRaw(s, frame);
+
+    final members = _roomMembers[roomName];
+    if (members != null && members.isNotEmpty) {
+      final frame = '42${jsonEncode([event, signed])}';
+      for (final sid in List<String>.from(members)) {
+        final s = _sessions[sid];
+        if (s != null) _sendRaw(s, frame);
+      }
+    }
+
+    if (!fromPubSub) {
+      unawaited(
+        RedisService.instance.publish(
+          _pubSubChannel,
+          jsonEncode({
+            'origin': _instanceId,
+            'type': 'room',
+            'room': roomName,
+            'event': event,
+            'data': data,
+          }),
+        ),
+      );
     }
   }
 
   /// Broadcasts an event to all connected Socket.IO v4 clients.
-  void broadcastEvent(String event, dynamic data, {String? excludeSid}) {
-    if (_sessions.isEmpty) return;
-    final signed = ImageKitService.instance.signImageKitUrls(data);
-    final frame = '42${jsonEncode([event, signed])}';
-    for (final entry in _sessions.entries) {
-      if (excludeSid != null && entry.key == excludeSid) continue;
-      _sendRaw(entry.value, frame);
+  /// Publishes to Redis Pub/Sub so other replicas deliver to their local sockets.
+  void broadcastEvent(
+    String event,
+    dynamic data, {
+    String? excludeSid,
+    bool fromPubSub = false,
+  }) {
+    if (_sessions.isNotEmpty) {
+      final signed = ImageKitService.instance.signImageKitUrls(data);
+      final frame = '42${jsonEncode([event, signed])}';
+      for (final entry in _sessions.entries) {
+        if (excludeSid != null && entry.key == excludeSid) continue;
+        _sendRaw(entry.value, frame);
+      }
+    }
+
+    if (!fromPubSub) {
+      unawaited(
+        RedisService.instance.publish(
+          _pubSubChannel,
+          jsonEncode({
+            'origin': _instanceId,
+            'type': 'broadcast',
+            'event': event,
+            'data': data,
+          }),
+        ),
+      );
     }
   }
 

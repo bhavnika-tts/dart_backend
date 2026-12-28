@@ -12,15 +12,20 @@ class RedisService {
 
   final String _url;
   RespCommandsTier2? _client;
+  RespServerConnection? _subConnection;
   bool _isConnected = false;
+  bool _isConnecting = false;
+  final Map<String, List<void Function(String)>> _channelListeners = {};
 
   // In-memory fallback cache with TTL expiration
   final Map<String, _CacheEntry> _memoryCache = {};
 
   bool get isConnected => _isConnected;
 
-  /// Connect to Redis instance
+  /// Connect to Redis instance (safe to call multiple times)
   Future<void> connect() async {
+    if (_isConnected || _isConnecting) return;
+    _isConnecting = true;
     try {
       final uri = Uri.parse(_url);
       final host = uri.host.isNotEmpty ? uri.host : 'localhost';
@@ -38,6 +43,8 @@ class RedisService {
     } catch (e) {
       _isConnected = false;
       print('⚠️ Could not connect to Redis at startup (falling back to in-memory store): $e');
+    } finally {
+      _isConnecting = false;
     }
   }
 
@@ -199,6 +206,105 @@ class RedisService {
       return false;
     }
     return true;
+  }
+
+  /// Publishes a message to a Redis Pub/Sub channel (no-op if disconnected).
+  Future<void> publish(String channel, String message) async {
+    if (!_isConnected || _client == null) return;
+    try {
+      await _client!.tier1.tier0.execute(['PUBLISH', channel, message]);
+    } catch (_) {
+      // Fail-open: never block requests or socket emits on Pub/Sub errors
+    }
+  }
+
+  /// Subscribes to a Redis Pub/Sub channel using a dedicated TCP connection.
+  /// Safe to call multiple times; silently falls back if Redis is unreachable.
+  Future<void> subscribe(
+    String channel,
+    void Function(String message) onMessage,
+  ) async {
+    _channelListeners.putIfAbsent(channel, () => []).add(onMessage);
+
+    if (_subConnection != null) {
+      try {
+        final subClient = RespClient(_subConnection!);
+        await subClient.writeType(
+          RespArray([const RespBulkString('SUBSCRIBE'), RespBulkString(channel)]),
+        );
+      } catch (_) {}
+      return;
+    }
+
+    try {
+      final uri = Uri.parse(_url);
+      final host = uri.host.isNotEmpty ? uri.host : 'localhost';
+      final port = uri.port != 0 ? uri.port : 6379;
+      final conn = await connectSocket(
+        host,
+        port: port,
+        timeout: const Duration(seconds: 3),
+      );
+      _subConnection = conn;
+      final subClient = RespClient(conn);
+      unawaited(
+        subClient.writeType(
+          RespArray([const RespBulkString('SUBSCRIBE'), RespBulkString(channel)]),
+        ),
+      );
+
+      // Listen indefinitely for pushed Pub/Sub message arrays:
+      // ['message', '<channel>', '<payload>']
+      unawaited(() async {
+        try {
+          await for (final item in conn.inputStream) {
+            final parsed = _tryDecodeRespArray(item);
+            if (parsed != null && parsed.length >= 3 && parsed[0] == 'message') {
+              final ch = parsed[1];
+              final msg = parsed[2];
+              final listeners = _channelListeners[ch];
+              if (listeners != null) {
+                for (final fn in List<void Function(String)>.from(listeners)) {
+                  try {
+                    fn(msg);
+                  } catch (_) {}
+                }
+              }
+            }
+          }
+        } catch (_) {
+          _subConnection = null;
+        }
+      }());
+      print('✅ Redis Pub/Sub subscribed to "$channel" ($host:$port)');
+    } catch (e) {
+      _subConnection = null;
+      print('⚠️ Redis Pub/Sub unavailable for "$channel" (single-instance mode): $e');
+    }
+  }
+
+  /// Decodes simple RESP array messages of bulk strings `["message", ch, payload]`.
+  static List<String>? _tryDecodeRespArray(List<int> bytes) {
+    try {
+      final text = utf8.decode(bytes, allowMalformed: true);
+      if (!text.startsWith('*')) return null;
+      final lines = text.split('\r\n');
+      final count = int.tryParse(lines[0].substring(1));
+      if (count == null || count < 3) return null;
+      final out = <String>[];
+      var i = 1;
+      while (i + 1 < lines.length && out.length < count) {
+        if (lines[i].startsWith(r'$')) {
+          out.add(lines[i + 1]);
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      return out.length == count ? out : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Flush in-memory cache

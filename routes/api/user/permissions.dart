@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
+import 'package:dart_frog_backend/core/redis/redis_client.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
 import 'package:dart_frog_backend/services/user_service.dart';
 
@@ -19,7 +20,20 @@ Future<Response> onRequest(RequestContext context) async {
       );
     }
 
+    final cacheKey = 'user_permissions:${claims.userId}';
+    final cached = await RedisService.instance.getJson<Map<String, dynamic>>(cacheKey);
+    if (cached != null) {
+      return Response.json(
+        body: {
+          'success': true,
+          'permissions': cached,
+        },
+      );
+    }
+
     final permissions = await UserService.instance.getUserPermissions(claims.userId);
+    await RedisService.instance.setExJson(cacheKey, permissions, 300);
+
     return Response.json(
       body: {
         'success': true,

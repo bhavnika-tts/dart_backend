@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
+import 'package:dart_frog_backend/core/redis/redis_client.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 
@@ -16,6 +17,12 @@ Future<Response> onRequest(RequestContext context) async {
   if (!auth.isOk) return auth.errorResponse!;
 
   try {
+    const cacheKey = 'user:get_product_types';
+    final cached = await RedisService.instance.getJson<Map<String, dynamic>>(cacheKey);
+    if (cached != null) {
+      return Response.json(body: cached);
+    }
+
     final db = MongoClient.instance;
     final subDocs = await db
         .collection('subproducttypes')
@@ -49,13 +56,14 @@ Future<Response> onRequest(RequestContext context) async {
       return doc;
     }).toList();
 
-    return Response.json(
-      body: {
-        'success': true,
-        'message': 'Product sub type fetch successfully.',
-        'sub_product_types': serialized,
-      },
-    );
+    final payload = {
+      'success': true,
+      'message': 'Product sub type fetch successfully.',
+      'sub_product_types': serialized,
+    };
+    await RedisService.instance.setExJson(cacheKey, payload, 300);
+
+    return Response.json(body: payload);
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,

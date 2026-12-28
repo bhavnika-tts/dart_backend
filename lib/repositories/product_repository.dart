@@ -280,23 +280,35 @@ class ProductRepository {
     return list.map(SubProductType.fromBson).toList();
   }
 
+  /// Fetches all product types and non-deleted sub-product types in 2 batched queries
+  /// (instead of N+1) and groups sub-categories in memory.
   Future<List<Map<String, dynamic>>> getProductTypesWithSubCategories() async {
     final types = await getProductTypes();
-    final result = <Map<String, dynamic>>[];
+    final allSubDocs = await _subProductTypesCollection
+        .find(where.ne('isDeleted', true).sortBy('name'))
+        .toList();
 
-    for (final t in types) {
-      final subs = await getSubProductTypes(t.id!);
-      result.add({
-        '_id': t.id,
-        'name': t.name,
-        'modelName': t.modelName,
-        'subCategory': subs
-            .map((s) => {'_id': s.id, 'name': s.name})
-            .toList(),
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final doc in allSubDocs) {
+      final sub = SubProductType.fromBson(doc);
+      final ptId = sub.productType;
+      if (ptId.isEmpty) continue;
+      grouped.putIfAbsent(ptId, () => []).add({
+        '_id': sub.id,
+        'name': sub.name,
       });
     }
 
-    return result;
+    return types
+        .map(
+          (t) => {
+            '_id': t.id,
+            'name': t.name,
+            'modelName': t.modelName,
+            'subCategory': grouped[t.id] ?? <Map<String, dynamic>>[],
+          },
+        )
+        .toList();
   }
 
   Future<FormMetadata?> getFormMetadata(String productTypeId, {String? subProductTypeId}) async {

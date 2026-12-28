@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
+import 'package:dart_frog_backend/core/redis/redis_client.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
 import 'package:mongo_dart/mongo_dart.dart';
@@ -36,6 +37,12 @@ Future<Response> onRequest(RequestContext context) async {
         statusCode: HttpStatus.badRequest,
         body: {'message': 'productType is required'},
       );
+    }
+
+    final cacheKey = 'form_metadata:$productType:${subProductType ?? 'none'}:${all ?? 'false'}';
+    final cached = await RedisService.instance.getJson<Map<String, dynamic>>(cacheKey);
+    if (cached != null) {
+      return Response.json(body: cached);
     }
 
     final ptObjId = ModelHelpers.toObjectId(productType);
@@ -149,12 +156,13 @@ Future<Response> onRequest(RequestContext context) async {
       return d;
     }).toList();
 
-    return Response.json(
-      body: {
-        'formConfig': formConfig,
-        'fields': sanitizedFields,
-      },
-    );
+    final payload = {
+      'formConfig': formConfig,
+      'fields': sanitizedFields,
+    };
+    await RedisService.instance.setExJson(cacheKey, payload, 600);
+
+    return Response.json(body: payload);
   } catch (error) {
     return Response.json(
       statusCode: HttpStatus.internalServerError,
