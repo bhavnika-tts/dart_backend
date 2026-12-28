@@ -119,7 +119,10 @@ Future<Response> onRequest(RequestContext context) async {
           if (!e.key.startsWith('location[')) e.key: e.value,
       };
 
-      final price = p['price'];
+      final rawPrice = p['price'];
+      final price = (rawPrice is double && rawPrice == rawPrice.truncateToDouble())
+          ? rawPrice.toInt()
+          : rawPrice;
       final title = p['title']?.toString() ?? '';
       final desc = p['description']?.toString() ?? '';
       final viewList = p['view_count'] is List ? (p['view_count'] as List) : <dynamic>[];

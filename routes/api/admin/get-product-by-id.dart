@@ -3,6 +3,7 @@ import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
+import 'package:dart_frog_backend/services/imagekit_service.dart';
 import 'package:dart_frog_backend/utils/mongo_sanitizer.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 
@@ -35,7 +36,7 @@ Future<Response> onRequest(RequestContext context) async {
     final userCol = MongoClient.instance.collection('users');
     final ptCol = MongoClient.instance.collection('producttypes');
     final sptCol = MongoClient.instance.collection('subproducttypes');
-    final brandCol = MongoClient.instance.collection('brandmodelentries');
+    final brandCol = MongoClient.instance.collection('brandmodels');
 
     final prodObjId = ModelHelpers.toObjectId(productId);
     final baseProduct = await prodCol.findOne(prodObjId != null ? where.id(prodObjId) : where.eq('_id', productId));
@@ -99,7 +100,11 @@ Future<Response> onRequest(RequestContext context) async {
       }
     }
 
-    final specsObj = baseProduct['specs'] is Map ? Map<String, dynamic>.from(baseProduct['specs'] as Map) : <String, dynamic>{};
+    final rawSpecs = baseProduct['specs'] is Map ? Map<String, dynamic>.from(baseProduct['specs'] as Map) : <String, dynamic>{};
+    final specsObj = <String, dynamic>{
+      for (final e in rawSpecs.entries)
+        if (!e.key.startsWith('location[')) e.key: e.value,
+    };
 
     final brand = specsObj['brand']?.toString();
     final model = specsObj['model']?.toString();
@@ -142,20 +147,27 @@ Future<Response> onRequest(RequestContext context) async {
       sanitizedBase['updatedAt'] = (sanitizedBase['updatedAt'] as DateTime).toIso8601String();
     }
 
+    final rawPrice = sanitizedBase['price'];
+    final normalizedPrice = (rawPrice is double && rawPrice == rawPrice.truncateToDouble())
+        ? rawPrice.toInt()
+        : rawPrice;
+
     final productToShow = <String, dynamic>{
       ...specsObj,
       ...sanitizedBase,
       'productId': ModelHelpers.idToString(sanitizedBase['_id']),
       'modelName': ptMap?['modelName'] ?? 'other',
-      'price': sanitizedBase['price'] != null ? [sanitizedBase['price']] : [],
-      'title': sanitizedBase['title'] != null ? [sanitizedBase['title']] : [],
-      'adTitle': sanitizedBase['title'] != null ? [sanitizedBase['title']] : [],
-      'description': sanitizedBase['description'] != null ? [sanitizedBase['description']] : [],
+      'price': normalizedPrice != null ? [normalizedPrice] : <dynamic>[],
+      'title': sanitizedBase['title'] != null ? [sanitizedBase['title']] : <dynamic>[],
+      'adTitle': sanitizedBase['title'] != null ? [sanitizedBase['title']] : <dynamic>[],
+      'description': sanitizedBase['description'] != null ? [sanitizedBase['description']] : <dynamic>[],
       'viewCount': (sanitizedBase['view_count'] as List?)?.length ?? 0,
       'isCustomModel': isCustomModel,
     };
 
-    final sanitizedProduct = sanitizeMongoData(productToShow) as Map<String, dynamic>;
+    final sanitizedProduct = ImageKitService.instance.signImageKitUrls(
+      sanitizeMongoData(productToShow),
+    ) as Map<String, dynamic>;
 
     return Response.json(
       body: {

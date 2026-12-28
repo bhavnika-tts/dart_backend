@@ -188,7 +188,9 @@ class ProductService {
     if (rawData['price'] != null) {
       final parsedPrice = double.tryParse(rawData['price'].toString().trim());
       if (parsedPrice != null) {
-        updates['price'] = parsedPrice;
+        updates['price'] = parsedPrice == parsedPrice.truncateToDouble()
+            ? parsedPrice.toInt()
+            : parsedPrice;
       }
     }
 
