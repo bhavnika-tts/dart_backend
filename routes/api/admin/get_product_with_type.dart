@@ -82,16 +82,16 @@ Future<Response> onRequest(RequestContext context) async {
         if (id != null) {
           userMap[id] = {
             '_id': id,
-            'fName': u['fName']?.toString() ?? '',
-            'lName': u['lName']?.toString() ?? '',
-            'mName': u['mName']?.toString() ?? '',
+            'fName': ModelHelpers.parseStringList(u['fName']),
+            'lName': ModelHelpers.parseStringList(u['lName']),
+            'mName': ModelHelpers.parseStringList(u['mName']),
             'email': u['email']?.toString() ?? '',
-            'phone': u['phone']?.toString() ?? '',
-            'profileImage': u['profileImage']?.toString() ?? '',
-            'state': u['state']?.toString() ?? '',
-            'district': u['district']?.toString() ?? '',
-            'country': u['country']?.toString() ?? '',
-            'area': u['area']?.toString() ?? '',
+            'phone': ModelHelpers.parseStringList(u['phone']),
+            'profileImage': ModelHelpers.parseStringList(u['profileImage']),
+            'state': ModelHelpers.parseStringList(u['state']),
+            'district': ModelHelpers.parseStringList(u['district']),
+            'country': ModelHelpers.parseStringList(u['country']),
+            'area': ModelHelpers.parseStringList(u['area']),
             'userCategory': u['userCategory']?.toString() ?? '',
           };
         }
@@ -114,7 +114,10 @@ Future<Response> onRequest(RequestContext context) async {
       final uData = uId != null ? userMap[uId] : null;
 
       final rawSpecs = p['specs'] is Map ? (p['specs'] as Map<String, dynamic>) : <String, dynamic>{};
-      final specsObj = Map<String, dynamic>.from(rawSpecs);
+      final specsObj = <String, dynamic>{
+        for (final e in rawSpecs.entries)
+          if (!e.key.startsWith('location[')) e.key: e.value,
+      };
 
       final price = p['price'];
       final title = p['title']?.toString() ?? '';
