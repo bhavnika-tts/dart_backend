@@ -39,12 +39,63 @@ Future<Response> onRequest(RequestContext context) async {
         }
       }
 
+      // Collect admin IDs referenced by lastEditedBy & history[].updatedBy
+      final adminIds = <ObjectId>{};
+      for (final doc in list) {
+        final lastId = ModelHelpers.toObjectId(doc['lastEditedBy']);
+        if (lastId != null) adminIds.add(lastId);
+        if (doc['history'] is List) {
+          for (final h in doc['history'] as List) {
+            if (h is Map) {
+              final hId = ModelHelpers.toObjectId(h['updatedBy']);
+              if (hId != null) adminIds.add(hId);
+            }
+          }
+        }
+      }
+
+      final adminMap = <String, Map<String, dynamic>>{};
+      if (adminIds.isNotEmpty) {
+        final adminDocs = await MongoClient.instance
+            .collection('admins')
+            .find(where.oneFrom('_id', adminIds.toList()))
+            .toList();
+        for (final a in adminDocs) {
+          final id = ModelHelpers.idToString(a['_id']);
+          if (id != null) {
+            adminMap[id] = {
+              '_id': id,
+              if (a['fName'] != null) 'fName': a['fName'],
+              if (a['lName'] != null) 'lName': a['lName'],
+              if (a['email'] != null) 'email': a['email'].toString(),
+            };
+          }
+        }
+      }
+
       final mapped = list.map((doc) {
         final sub = SubProductType.fromBson(doc);
         final json = sub.toJson();
         final ptId = sub.productType;
         if (prodTypeMap.containsKey(ptId)) {
           json['productType'] = prodTypeMap[ptId];
+        }
+        final lastIdStr = ModelHelpers.idToString(doc['lastEditedBy']);
+        if (lastIdStr != null && adminMap.containsKey(lastIdStr)) {
+          json['lastEditedBy'] = adminMap[lastIdStr];
+        }
+        if (json['history'] is List) {
+          json['history'] = (json['history'] as List).map((h) {
+            if (h is Map) {
+              final copy = Map<String, dynamic>.from(h);
+              final hIdStr = ModelHelpers.idToString(h['updatedBy']);
+              if (hIdStr != null && adminMap.containsKey(hIdStr)) {
+                copy['updatedBy'] = adminMap[hIdStr];
+              }
+              return copy;
+            }
+            return h;
+          }).toList();
         }
         return json;
       }).toList();
