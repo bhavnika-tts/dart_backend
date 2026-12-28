@@ -83,6 +83,8 @@ Future<Response> onRequest(RequestContext context) async {
         final lastIdStr = ModelHelpers.idToString(doc['lastEditedBy']);
         if (lastIdStr != null && adminMap.containsKey(lastIdStr)) {
           json['lastEditedBy'] = adminMap[lastIdStr];
+        } else {
+          json['lastEditedBy'] = null;
         }
         if (json['history'] is List) {
           json['history'] = (json['history'] as List).map((h) {
@@ -91,6 +93,8 @@ Future<Response> onRequest(RequestContext context) async {
               final hIdStr = ModelHelpers.idToString(h['updatedBy']);
               if (hIdStr != null && adminMap.containsKey(hIdStr)) {
                 copy['updatedBy'] = adminMap[hIdStr];
+              } else {
+                copy['updatedBy'] = null;
               }
               return copy;
             }
