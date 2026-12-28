@@ -57,6 +57,7 @@ class RedisService {
       );
       final respClient = RespClient(connection);
       _client = RespCommandsTier2(respClient);
+      await _authenticate(uri, _client!.tier1.tier0);
       _isConnected = true;
       print('✅ Redis Client Connected ($host:$port)');
     } catch (e) {
@@ -271,6 +272,19 @@ class RedisService {
       );
       _subConnection = conn;
       final subClient = RespClient(conn);
+      if (uri.userInfo.isNotEmpty) {
+        final parts = uri.userInfo.split(':');
+        final username = parts.length >= 2 ? Uri.decodeComponent(parts[0]) : '';
+        final password = parts.length >= 2
+            ? Uri.decodeComponent(parts.sublist(1).join(':'))
+            : Uri.decodeComponent(parts[0]);
+        if (password.isNotEmpty) {
+          final authCmd = username.isNotEmpty
+              ? [const RespBulkString('AUTH'), RespBulkString(username), RespBulkString(password)]
+              : [const RespBulkString('AUTH'), RespBulkString(password)];
+          await subClient.writeType(RespArray(authCmd));
+        }
+      }
       unawaited(
         subClient.writeType(
           RespArray([const RespBulkString('SUBSCRIBE'), RespBulkString(channel)]),
@@ -304,6 +318,24 @@ class RedisService {
     } catch (e) {
       _subConnection = null;
       print('⚠️ Redis Pub/Sub unavailable for "$channel" (single-instance mode): $e');
+    }
+  }
+
+  /// Authenticates against Redis if `userInfo` contains credentials.
+  /// Supports both ACL (`AUTH <user> <pass>`) and legacy (`AUTH <pass>`).
+  static Future<void> _authenticate(Uri uri, RespCommandsTier0 tier0) async {
+    if (uri.userInfo.isEmpty) return;
+    final parts = uri.userInfo.split(':');
+    final username = parts.length >= 2 ? Uri.decodeComponent(parts[0]) : '';
+    final password = parts.length >= 2
+        ? Uri.decodeComponent(parts.sublist(1).join(':'))
+        : Uri.decodeComponent(parts[0]);
+    if (password.isEmpty) return;
+
+    if (username.isNotEmpty) {
+      await tier0.execute(['AUTH', username, password]);
+    } else {
+      await tier0.execute(['AUTH', password]);
     }
   }
 
