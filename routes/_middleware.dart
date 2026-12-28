@@ -65,6 +65,12 @@ Handler middleware(Handler handler) {
         },
       );
     } catch (error, stackTrace) {
+      // Shelf throws HijackException intentionally for WebSocket upgrades (/socket.io/, /ws).
+      // Rethrow so the Shelf HTTP adapter completes the socket hijack without logging a 500.
+      if (error.runtimeType.toString() == 'HijackException') {
+        rethrow;
+      }
+
       // Global Error Handler
       final env = EnvConfig.instance;
       final isDev = env.isDevelopment;
