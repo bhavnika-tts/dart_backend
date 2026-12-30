@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
+import 'package:dart_frog_backend/services/imagekit_service.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 
 Future<Response> onRequest(RequestContext context) async {
@@ -32,17 +34,15 @@ Future<Response> onRequest(RequestContext context) async {
         fields[field.key] = field.value;
       }
       for (final file in formData.files.entries) {
-        final bytes = await file.value.readAsBytes();
+        final bytes = Uint8List.fromList(await file.value.readAsBytes());
         sizeBytes = bytes.length;
         ext = file.value.name.split('.').last.toLowerCase();
-        final filename = '${DateTime.now().millisecondsSinceEpoch}_${file.value.name}';
-        final uploadDir = Directory('public/videos/app-guide');
-        if (!uploadDir.existsSync()) {
-          uploadDir.createSync(recursive: true);
-        }
-        final targetPath = 'public/videos/app-guide/$filename';
-        await File(targetPath).writeAsBytes(bytes);
-        finalVideoUrl = '/public/videos/app-guide/$filename';
+        finalVideoUrl = await ImageKitService.instance.uploadBytes(
+          bytes: bytes,
+          fileName: file.value.name,
+          folder: '/videos/app-guide',
+          prefix: 'guide',
+        );
         break;
       }
     } else {
@@ -91,7 +91,9 @@ Future<Response> onRequest(RequestContext context) async {
 
     await col.insertOne(newVideo);
 
-    final sanitized = Map<String, dynamic>.from(newVideo);
+    final sanitized = ImageKitService.instance.signImageKitUrls(
+      Map<String, dynamic>.from(newVideo),
+    ) as Map<String, dynamic>;
     sanitized['_id'] = ModelHelpers.idToString(sanitized['_id']);
     if (sanitized['createdAt'] is DateTime) {
       sanitized['createdAt'] = (sanitized['createdAt'] as DateTime).toIso8601String();
