@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/auth/auth_middleware.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
+import 'package:dart_frog_backend/models/model_helpers.dart';
+import 'package:dart_frog_backend/services/imagekit_service.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 
 /// Exact port of `GET /api/admin/get-user-by-assign-pin`.
@@ -22,22 +24,51 @@ Future<Response> onRequest(RequestContext context) async {
       );
     }
 
+    var selector = where.eq('assignedPins', pin).ne('isDeleted', true);
+    if (auth.claims?.role == 'subadmin') {
+      final adminObjId = ModelHelpers.toObjectId(auth.claims!.userId);
+      if (adminObjId != null) {
+        selector = selector.eq('assignedByAdmin', adminObjId);
+      }
+    }
+
     final users = await MongoClient.instance
         .collection('users')
-        .find(where.eq('pin', pin).ne('isDeleted', true))
+        .find(
+          selector.fields([
+            'fName',
+            'lName',
+            'mName',
+            'email',
+            'phone',
+            'profileImage',
+            'state',
+            'city',
+            'country',
+            'area',
+            'userCategory',
+            'userCategoryId',
+            'assignedPins',
+          ]),
+        )
         .toList();
 
     if (users.isEmpty) {
       return Response.json(
         statusCode: HttpStatus.notFound,
-        body: {'message': 'No users found for this pin'},
+        body: {'message': 'No users found with this pin'},
       );
     }
+
+    final serialized = users.map((u) {
+      final map = _serialize(u) as Map<String, dynamic>;
+      return ImageKitService.instance.signImageKitUrls(map);
+    }).toList();
 
     return Response.json(
       body: {
         'message': 'Users fetched successfully',
-        'data': users.map(_serialize).toList(),
+        'users': serialized,
       },
     );
   } catch (error) {
