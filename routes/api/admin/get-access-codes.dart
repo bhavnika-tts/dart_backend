@@ -69,13 +69,11 @@ Future<Response> onRequest(RequestContext context) async {
         cBreakdown[catKey] = breakdownMap[code]?[catKey] ?? 0;
       }
 
-      return {
-        '_id': ModelHelpers.idToString(p['_id']),
-        'code': code,
-        'categoryBreakdown': cBreakdown,
-        if (p['createdAt'] != null)
-          'createdAt': ModelHelpers.toIsoString(ModelHelpers.parseDateTime(p['createdAt'])),
-      };
+      final pObj = _serializeDoc(p);
+      pObj['_id'] = ModelHelpers.idToString(p['_id']);
+      pObj['code'] = code;
+      pObj['categoryBreakdown'] = cBreakdown;
+      return pObj;
     }).toList();
 
     return Response.json(
@@ -91,4 +89,23 @@ Future<Response> onRequest(RequestContext context) async {
       body: {'message': 'Server error', 'error': error.toString()},
     );
   }
+}
+
+Map<String, dynamic> _serializeDoc(Map<String, dynamic> doc) {
+  final out = <String, dynamic>{};
+  for (final entry in doc.entries) {
+    out[entry.key] = _serializeVal(entry.value);
+  }
+  return out;
+}
+
+dynamic _serializeVal(dynamic v) {
+  if (v is ObjectId) return v.oid;
+  if (v is DateTime) return v.toUtc().toIso8601String();
+  if (v is Map<String, dynamic>) return _serializeDoc(v);
+  if (v is Map) {
+    return v.map((k, val) => MapEntry(k.toString(), _serializeVal(val)));
+  }
+  if (v is List) return v.map(_serializeVal).toList();
+  return v;
 }
