@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/db/mongo_client.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
 import 'package:dart_frog_backend/models/model_helpers.dart';
+import 'package:dart_frog_backend/services/imagekit_service.dart';
 import 'package:mongo_dart/mongo_dart.dart';
 import 'package:dart_frog_backend/utils/mongo_sanitizer.dart';
 
@@ -31,16 +33,13 @@ Future<Response> onRequest(RequestContext context) async {
         body[field.key] = field.value;
       }
       for (final file in formData.files.entries) {
-        // Save file or construct image URL
-        final bytes = await file.value.readAsBytes();
-        final filename = '${DateTime.now().millisecondsSinceEpoch}_${file.value.name}';
-        final uploadDir = Directory('public/banners');
-        if (!uploadDir.existsSync()) {
-          uploadDir.createSync(recursive: true);
-        }
-        final targetPath = 'public/banners/$filename';
-        await File(targetPath).writeAsBytes(bytes);
-        imageUrl = '/banners/$filename';
+        final bytes = Uint8List.fromList(await file.value.readAsBytes());
+        imageUrl = await ImageKitService.instance.uploadBytes(
+          bytes: bytes,
+          fileName: file.value.name,
+          folder: '/banners',
+          prefix: 'banner',
+        );
         break;
       }
     } else {
@@ -110,7 +109,9 @@ Future<Response> onRequest(RequestContext context) async {
 
     await col.insertOne(newDoc);
 
-    final sanitized = sanitizeMongoData(newDoc) as Map<String, dynamic>;
+    final sanitized = ImageKitService.instance.signImageKitUrls(
+      sanitizeMongoData(newDoc),
+    ) as Map<String, dynamic>;
 
     return Response.json(
       statusCode: HttpStatus.created,
