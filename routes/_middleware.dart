@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:dart_frog_backend/core/config/env.dart';
@@ -6,6 +7,7 @@ import 'package:dart_frog_backend/core/errors/app_error.dart';
 import 'package:dart_frog_backend/core/redis/redis_client.dart';
 import 'package:dart_frog_backend/core/security/crypto.dart';
 import 'package:dart_frog_backend/core/security/jwt_service.dart';
+import 'package:dart_frog_backend/services/imagekit_service.dart';
 
 /// Global Middleware pipeline:
 /// 1. Universal unrestricted CORS
@@ -47,14 +49,24 @@ Handler middleware(Handler handler) {
         } catch (_) {}
       }
 
+      // Resolve optional network-adaptive image quality tier for ImageKit URLs
+      final imgQuality = (req.headers['x-network-quality'] ??
+              req.uri.queryParameters['imgQuality'] ??
+              'medium')
+          .trim()
+          .toLowerCase();
+
       // Execute inner handler pipeline with injected core services
-      final response = await handler(
-        context
-            .provide<EnvConfig>(() => EnvConfig.instance)
-            .provide<MongoClient>(() => MongoClient.instance)
-            .provide<RedisService>(() => RedisService.instance)
-            .provide<CryptoService>(() => CryptoService.instance)
-            .provide<JwtService>(() => JwtService.instance),
+      final response = await runZoned(
+        () => handler(
+          context
+              .provide<EnvConfig>(() => EnvConfig.instance)
+              .provide<MongoClient>(() => MongoClient.instance)
+              .provide<RedisService>(() => RedisService.instance)
+              .provide<CryptoService>(() => CryptoService.instance)
+              .provide<JwtService>(() => JwtService.instance),
+        ),
+        zoneValues: {imageQualityZoneKey: imgQuality},
       );
 
       // Add CORS headers to all outgoing responses

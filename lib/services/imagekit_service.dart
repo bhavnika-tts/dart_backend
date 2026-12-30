@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
@@ -6,7 +7,12 @@ import '../core/config/env.dart';
 import '../core/db/mongo_client.dart';
 import '../models/image_model.dart';
 
-/// Service for ImageKit CDN operations: URL signing, file uploads, and deletion.
+/// Zone key storing the current request's preferred image quality tier
+/// (`low`, `medium`, `high`, or `original`).
+const Symbol imageQualityZoneKey = #imageQualityTier;
+
+/// Service for ImageKit CDN operations: URL signing, adaptive CDN transforms,
+/// file uploads, and deletion.
 class ImageKitService {
   ImageKitService({
     EnvConfig? config,
@@ -25,15 +31,63 @@ class ImageKitService {
 
   String get _privateKey => _config.imageKitPrivateKey ?? '';
 
+  /// Resolves the ImageKit `tr=` transformation string for a given asset path
+  /// and quality tier (`low`, `medium`, `high`, or `original`).
+  ///
+  /// Uses `f-auto` (automatic WebP/AVIF) for dramatic bandwidth savings while
+  /// keeping Aadhaar/KYC images legible (`q-90` without aggressive downscaling).
+  static String? resolveTransform(String pathPart, {String? tier}) {
+    final normalized = (tier ?? Zone.current[imageQualityZoneKey]?.toString() ?? 'medium')
+        .trim()
+        .toLowerCase();
+    if (normalized == 'original' || normalized == 'raw' || normalized == 'none') {
+      return null;
+    }
+
+    final lowerPath = pathPart.toLowerCase();
+    // Never downscale Aadhaar/KYC documents aggressively — keep text sharp for verification.
+    if (lowerPath.contains('aadhar') || lowerPath.contains('aadhaar')) {
+      return 'q-90,f-auto';
+    }
+
+    final isBanner = lowerPath.contains('banner');
+    final isProfile = lowerPath.contains('profile');
+
+    return switch (normalized) {
+      'low' => isBanner
+          ? 'w-640,q-55,f-auto'
+          : isProfile
+              ? 'w-240,q-55,f-auto'
+              : 'w-480,q-55,f-auto',
+      'high' => isBanner
+          ? 'w-1200,q-85,f-auto'
+          : isProfile
+              ? 'w-600,q-85,f-auto'
+              : 'w-1000,q-85,f-auto',
+      _ => isBanner
+          ? 'w-1000,q-75,f-auto'
+          : isProfile
+              ? 'w-400,q-75,f-auto'
+              : 'w-800,q-75,f-auto',
+    };
+  }
+
   /// Generates an HMAC-SHA1 time-limited signed URL for an ImageKit asset.
-  String getSignedUrl(String url, {int expiresIn = 3600}) {
+  ///
+  /// Automatically applies ImageKit `tr=` CDN optimization (`f-auto`, responsive
+  /// width & quality) based on [quality] or the request's [imageQualityZoneKey].
+  String getSignedUrl(
+    String url, {
+    int expiresIn = 3600,
+    String? quality,
+  }) {
     if (url.isEmpty || !url.contains('ik.imagekit.io')) return url;
     if (_privateKey.isEmpty) return url;
 
     try {
       final uri = Uri.parse(url);
       final cleanUrl = '${uri.scheme}://${uri.host}${uri.path}';
-      
+
       final expiry = (DateTime.now().millisecondsSinceEpoch ~/ 1000) + expiresIn;
       final expiryStr = expiry.toString();
 
@@ -47,14 +101,23 @@ class ImageKitService {
         pathPart = pathPart.substring(firstSlash + 1);
       }
 
-      final stringToSign = '$pathPart$expiryStr';
+      // Preserve explicit `tr=` from input URL if present, otherwise resolve by tier
+      final explicitTr = uri.queryParameters['tr'];
+      final tr = (explicitTr != null && explicitTr.isNotEmpty)
+          ? explicitTr
+          : resolveTransform(pathPart, tier: quality);
+
+      final pathAndQuery = (tr != null && tr.isNotEmpty) ? '$pathPart?tr=$tr' : pathPart;
+      final stringToSign = '$pathAndQuery$expiryStr';
 
       final hmac = Hmac(sha1, utf8.encode(_privateKey));
       final digest = hmac.convert(utf8.encode(stringToSign));
       final signature = digest.toString();
 
-      final separator = uri.queryParameters.isEmpty ? '?' : '&';
-      return '$cleanUrl${separator}ik-s=$signature&ik-t=$expiryStr';
+      if (tr != null && tr.isNotEmpty) {
+        return '$cleanUrl?tr=$tr&ik-s=$signature&ik-t=$expiryStr';
+      }
+      return '$cleanUrl?ik-s=$signature&ik-t=$expiryStr';
     } catch (_) {
       return url;
     }
