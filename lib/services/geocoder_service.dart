@@ -140,6 +140,7 @@ class GeocoderService {
         'format': 'jsonv2',
         'lat': lat.toString(),
         'lon': lng.toString(),
+        'zoom': '18',
         'addressdetails': '1',
       });
 
@@ -181,10 +182,48 @@ class GeocoderService {
       final state = (addr['state'] ?? '').toString();
       final country = (addr['country'] ?? '').toString();
       final pinCode = (addr['postcode'] ?? '').toString();
-      final street1 = [addr['house_number'], addr['road']]
-          .where((v) => v != null && v.toString().trim().isNotEmpty)
-          .map((v) => v.toString().trim())
+      final road = (addr['road'] ??
+              addr['pedestrian'] ??
+              addr['footway'] ??
+              addr['street'] ??
+              '')
+          .toString()
+          .trim();
+      final houseNumber = (addr['house_number'] ?? '').toString().trim();
+      final landmark = (addr['building'] ??
+              addr['amenity'] ??
+              addr['shop'] ??
+              addr['office'] ??
+              addr['industrial'] ??
+              addr['commercial'] ??
+              addr['residential'] ??
+              '')
+          .toString()
+          .trim();
+
+      var street1 = [houseNumber, road]
+          .where((v) => v.isNotEmpty)
           .join(' ');
+      if (street1.isEmpty) {
+        street1 = landmark;
+      }
+
+      // street2: nearby landmark/neighbourhood only when distinct from area & street1
+      var street2 = '';
+      for (final candidate in [
+        landmark,
+        (addr['neighbourhood'] ?? '').toString().trim(),
+        (addr['quarter'] ?? '').toString().trim(),
+        (addr['hamlet'] ?? '').toString().trim(),
+      ]) {
+        if (candidate.isNotEmpty &&
+            candidate.toLowerCase() != area.toLowerCase() &&
+            candidate.toLowerCase() != street1.toLowerCase() &&
+            candidate.toLowerCase() != city.toLowerCase()) {
+          street2 = candidate;
+          break;
+        }
+      }
 
       final result = <String, dynamic>{
         'lat': lat,
@@ -195,6 +234,9 @@ class GeocoderService {
         'country': country,
         'pinCode': pinCode,
         'street1': street1,
+        'street2': street2,
+        'thoroughfare': road.isNotEmpty ? road : street1,
+        'subThoroughfare': houseNumber.isNotEmpty ? houseNumber : street2,
         'displayName': (decoded['display_name'] ?? '').toString(),
         'location': {
           'type': 'Point',
