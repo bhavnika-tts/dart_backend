@@ -22,6 +22,9 @@ class EnvConfig {
     this.firebaseProjectId,
     this.firebaseClientEmail,
     this.firebasePrivateKey,
+    this.geocoderUrl = 'https://geocoder.pragneshkoli.in',
+    this.geocoderApiKey,
+    this.geocoderUserAgent = 'ClassicalApp/1.0 (https://bhavnika.shop)',
   });
 
   /// Factory to load from .env file and process environment variables
@@ -85,6 +88,15 @@ class EnvConfig {
       firebaseProjectId: getVar('FIREBASE_PROJECT_ID'),
       firebaseClientEmail: getVar('FIREBASE_CLIENT_EMAIL'),
       firebasePrivateKey: getVar('FIREBASE_PRIVATE_KEY'),
+      geocoderUrl: getVar(
+        'GEOCODER_URL',
+        defaultValue: 'https://geocoder.pragneshkoli.in',
+      ),
+      geocoderApiKey: getVar('GEOCODER_API_KEY'),
+      geocoderUserAgent: getVar(
+        'GEOCODER_USER_AGENT',
+        defaultValue: 'ClassicalApp/1.0 (https://bhavnika.shop)',
+      ),
     );
   }
 
@@ -106,6 +118,9 @@ class EnvConfig {
   final String? firebaseProjectId;
   final String? firebaseClientEmail;
   final String? firebasePrivateKey;
+  final String geocoderUrl;
+  final String? geocoderApiKey;
+  final String geocoderUserAgent;
 
   bool get isProduction => nodeEnv == 'prod' || nodeEnv == 'production';
   bool get isDevelopment => !isProduction;
